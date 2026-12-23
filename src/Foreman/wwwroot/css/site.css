@@ -1,0 +1,20 @@
+body {
+    display: grid;
+    grid-template-columns: 12rem 1fr;
+    grid-template-rows: 1fr auto;
+    min-height: 100vh;
+    margin: 0;
+}
+
+#rail {
+    grid-row: 1 / span 2;
+    padding: var(--rhx-space-m, 1rem);
+}
+
+#main {
+    padding: var(--rhx-space-m, 1rem);
+}
+
+#footer {
+    padding: var(--rhx-space-s, 0.5rem) var(--rhx-space-m, 1rem);
+}

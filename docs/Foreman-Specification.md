@@ -4,8 +4,8 @@
 
 | | |
 | --- | --- |
-| Version | 0.1 (draft for build) |
-| Date | 2026-12-22 |
+| Version | 0.2 (draft for build) |
+| Date | 2026-12-23 |
 | Author | Chris Woody Woodruff |
 | Status | Ready for milestone M0. Sections marked [Guessing] need a test before I rely on them. |
 | License (planned) | MIT |
@@ -17,6 +17,8 @@ This spec replaces two earlier documents and settles where they disagreed:
 - "Software Factory with GitHub Squad and Local LLMs" described a dashboard with write actions and a session runner.
 
 The result is one app with two modes. The UI library is htmxRazor, which is the current name of the library the first document called RazorHX.
+
+Version 0.2 replaces Ollama with MTPLX as the local model server. MTPLX runs on Apple Silicon and serves an OpenAI-compatible API. It may run on the same machine as Foreman or on another Mac I own, reached over Tailscale.
 
 ### How to read the confidence tags
 
@@ -69,7 +71,7 @@ Foreman is a single ASP.NET Core app that runs on my own machine. It does two jo
 1. **Conveyor.** It moves each GitHub issue through five stages (triage, plan, build, review, merge) by starting one GitHub Squad session at a time, each with a fixed prompt, a fixed list of allowed tools and a time limit.
 2. **Control room.** It is the only place I interact with the factory. I approve plans, read review findings, check what agents wrote to their own memory, and merge.
 
-Squad does the work. The models run locally through Ollama by default. A per-repo hybrid mode can send planning and review to a frontier model. GitHub Issues is the only tracker and GitHub is the only code host.
+Squad does the work. The models run locally through MTPLX by default. A per-repo hybrid mode can send planning and review to a frontier model. GitHub Issues is the only tracker and GitHub is the only code host.
 
 The reason for building it: privacy and token cost. In local-only mode no prompt and no code context goes to a model provider.
 
@@ -110,7 +112,7 @@ The reason for building it: privacy and token cost. In local-only mode no prompt
 | Job | Foreman's record of one unit of queued work. Most jobs run one session. A second-review job calls a model directly. |
 | Work item | Foreman's record of one GitHub issue moving through the pipeline, plus its pull request once one exists. |
 | Sandbox | The container a session runs in, with its own clone of the repo and its own token. |
-| Local-only | Model mode where every model call goes to Ollama on my machine. |
+| Local-only | Model mode where every model call goes to MTPLX on a machine I own. |
 | Hybrid | Model mode where planning and Squad's review use a frontier model and building stays local. |
 | Frontier model | A hosted model from a provider such as Anthropic or OpenAI. |
 | Providers file | Copilot CLI's `providers.json`, which lists the model providers a session can reach. |
@@ -132,9 +134,8 @@ One developer who owns the repos, writes every issue, and makes three decisions 
 
 | Item | Requirement |
 | --- | --- |
-| Operating system | Windows 11, macOS or Linux. The app itself is cross-platform. |
-| GPU or unified memory | 24 to 32 GB GPU for small issues, or about 128 GB unified memory for larger context. See section 13.5. |
-| Ollama | Installed, with a builder model and a reviewer model pulled. |
+| Operating system | Windows 11, macOS or Linux. The app itself is cross-platform. MTPLX needs a Mac, so Run mode needs one on the network; Watch mode needs none. |
+| Model server | A Mac with Apple Silicon (M1 or newer, macOS 14 or later) and at least 32 GB unified memory, running MTPLX with a builder model and a reviewer model installed. It can be this machine or another Mac reached over Tailscale. See section 13.5. |
 | Container runtime | Docker or Podman, for the sandbox. |
 | .NET | .NET 10 SDK to build, .NET 10 runtime to run. |
 | Network | Outbound HTTPS to GitHub and NuGet. In hybrid mode, also to the frontier provider. |
@@ -172,12 +173,12 @@ flowchart LR
     subgraph Machine[My machine]
         App[Foreman<br/>ASP.NET Core app]
         DB[(SQLite)]
-        Ollama[Ollama<br/>local models]
         subgraph Sandbox[Sandbox container, one at a time]
             CLI[Copilot CLI<br/>running Squad]
             Clone[Fresh repo clone]
         end
     end
+    MTPLX[MTPLX<br/>local models, this Mac or another over Tailscale]
     GH[GitHub<br/>issues, PRs, Actions]
     FM[Frontier provider<br/>hybrid repos only]
 
@@ -185,8 +186,8 @@ flowchart LR
     App --> DB
     App -->|REST and GraphQL, polling| GH
     App -->|start, stop, read log| Sandbox
-    App -->|second review| Ollama
-    CLI -->|local model calls| Ollama
+    App -->|second review| MTPLX
+    CLI -->|local model calls| MTPLX
     CLI -->|git and gh| GH
     CLI -.->|plan and review, hybrid only| FM
 ```
@@ -446,7 +447,7 @@ Before a repository can be switched to Run mode, and again at every app start, t
 | App token | Valid, with the permissions in 18.2. |
 | Sandbox token | Valid, different from the app token, with the permissions in 18.2. |
 | Squad config matches model mode | See FR-ROUTE-06. |
-| Ollama | Reachable, and the builder and reviewer models are pulled. |
+| MTPLX | `/health` answers, and the builder and reviewer models are installed (`/v1/models`). |
 | Container runtime | `docker version` or `podman version` succeeds, and the sandbox image exists. |
 
 ---
@@ -544,8 +545,8 @@ The Runner turns a job into one sandboxed Squad session and reports what happene
 | Work directory | `/work`, the job's clone, read-write |
 | Providers file | Mounted read-only at `/home/agent/.copilot/providers.json` |
 | Network | A dedicated user-defined network. Egress goes through an allowlist proxy container. |
-| Allowed hosts | `github.com`, `api.github.com`, `objects.githubusercontent.com`, `api.nuget.org`, the Ollama host and port. In Hybrid frontier jobs, also the frontier provider's API host. |
-| Resource limits | CPU and memory limits from settings. No GPU passthrough is needed, because the model runs in Ollama on the host. |
+| Allowed hosts | `github.com`, `api.github.com`, `objects.githubusercontent.com`, `api.nuget.org`, the MTPLX host and port. In Hybrid frontier jobs, also the frontier provider's API host. |
+| Resource limits | CPU and memory limits from settings. No GPU passthrough is needed, because the model runs in MTPLX outside the container. |
 | Lifetime | One job. Removed on exit. |
 
 Environment variables set for every session:
@@ -559,10 +560,11 @@ Environment variables set for every session:
 | `DOTNET_CLI_TELEMETRY_OPTOUT` | `1` | No .NET telemetry from the sandbox |
 | `DOTNET_NOLOGO` | `1` | Cleaner logs |
 
-Reaching Ollama from the container:
+Reaching MTPLX from the container:
 
-- Docker Desktop on Windows and macOS: `http://host.docker.internal:11434`. [Likely]
-- Linux: add `--add-host=host.docker.internal:host-gateway` and make Ollama listen on the bridge address. A host firewall rule must block port 11434 from the LAN.
+- MTPLX on the same Mac: `http://host.docker.internal:8000`. MTPLX binds `127.0.0.1` by default and needs an API key for any other bind. [Likely]
+- MTPLX on another Mac over Tailscale: `http://<host>.<tailnet>.ts.net:8000`, if the container can resolve tailnet names, or the host's Tailscale IP. [Guessing] V14 tests this.
+- Either way, MTPLX runs with an API key (`--api-key-file`) once sessions run unattended, and a Tailscale ACL or host firewall limits port 8000 to the machine that runs Foreman.
 
 ### 12.4 Session commands
 
@@ -622,10 +624,10 @@ Foreman generates two files per machine and mounts one per session.
 ```json
 {
   "providers": [
-    { "name": "local", "type": "openai", "baseUrl": "http://host.docker.internal:11434/v1" }
+    { "name": "local", "type": "openai", "baseUrl": "{LocalModel:SandboxBaseUrl}", "apiKey": "<from user secrets, if set>" }
   ],
   "models": [
-    { "id": "qwen3.6:27b", "provider": "local", "maxPromptTokens": 60000, "maxOutputTokens": 8000 }
+    { "id": "mtplx-qwen38-27b-optimized-speed-fp16", "provider": "local", "maxPromptTokens": 60000, "maxOutputTokens": 8000 }
   ]
 }
 ```
@@ -635,20 +637,20 @@ Foreman generates two files per machine and mounts one per session.
 ```json
 {
   "providers": [
-    { "name": "local", "type": "openai", "baseUrl": "http://host.docker.internal:11434/v1" },
+    { "name": "local", "type": "openai", "baseUrl": "{LocalModel:SandboxBaseUrl}", "apiKey": "<from user secrets, if set>" },
     { "name": "frontier", "type": "anthropic", "baseUrl": "https://api.anthropic.com", "apiKey": "<written from user secrets at generation time>" }
   ],
   "models": [
-    { "id": "qwen3.6:27b", "provider": "local", "maxPromptTokens": 60000, "maxOutputTokens": 8000 },
+    { "id": "mtplx-qwen38-27b-optimized-speed-fp16", "provider": "local", "maxPromptTokens": 60000, "maxOutputTokens": 8000 },
     { "id": "FRONTIER-MODEL", "provider": "frontier" }
   ]
 }
 ```
 
-- **FR-ROUTE-01** `providers.local.json` must never contain a provider whose base URL is not the configured Ollama address.
+- **FR-ROUTE-01** `providers.local.json` must never contain a provider whose base URL is not the configured MTPLX address. When `Foreman:LocalModel:ApiKey` is set, the file must be written with owner-only permissions and the key added to the scrubber's secret list.
 - **FR-ROUTE-02** `providers.hybrid.json` must be written with owner-only file permissions and regenerated whenever the frontier key or model changes. [Certain] The CLI stores keys in this file as plain text, so it must live in the data directory, never in a repository.
 - **FR-ROUTE-03** The Runner must pick the providers file from the table in 13.3 and nothing else. No setting, prompt or repository file can widen it.
-- **FR-ROUTE-04** `maxPromptTokens` for the local model must equal the context size Foreman configured for that model in Ollama (13.4). [Certain] For a model it doesn't know, the CLI can assume up to 128,000 prompt tokens, which would overflow a smaller local context.
+- **FR-ROUTE-04** `maxPromptTokens` for the local model must equal the context window MTPLX serves that model with (13.4). [Certain] For a model it doesn't know, the CLI can assume up to 128,000 prompt tokens, which would overflow a smaller local context.
 
 ### 13.3 Route table
 
@@ -658,43 +660,43 @@ Foreman generates two files per machine and mounts one per session.
 | Hybrid | Plan, SquadReview | hybrid | `frontier/{model}` |
 | Hybrid | Build, Fix | local | `local/{builder}` |
 | Hybrid | RescueBuild | hybrid | `frontier/{model}` |
-| Either | SecondReview | none (direct call to Ollama) | `{reviewer}` |
+| Either | SecondReview | none (direct call to MTPLX) | `{reviewer}` |
 
 Because Build and Fix sessions in a Hybrid repository get the local-only providers file, a Lead or Tester override that names a frontier model can't resolve there. [Guessing] I expect Squad to fall back to the session model. If it errors instead, Build and Fix prompts will tell the coordinator to use the session model for every agent.
 
-### 13.4 Ollama setup Foreman expects
+### 13.4 MTPLX setup Foreman expects
 
-- **FR-ROUTE-05** Settings must show, for each configured model, whether it is pulled, its parameter size, and the context length Ollama reports. It must warn when the context is below 32,000 tokens.
-- The builder model must be created with a raised context, for example with a Modelfile:
+- **FR-ROUTE-05** Settings must show, for each configured model, whether it is installed and loaded, its size, and the context length MTPLX reports. It must warn when the context is below 32,000 tokens.
+- The builder model must be served with a raised context, for example:
 
 ```
-FROM qwen3.6:27b
-PARAMETER num_ctx 60000
+mtplx serve --model <builder repo> --context-window 60000
 ```
 
-- [Likely] Ollama's default context is 4,096 tokens, far too small for Squad.
+- [Certain] MTPLX's `/v1/models` reports `context_length` for the served model, and `/health` reports the loaded model and its `model_family`. On 2026-12-23 my server reported 73,728 tokens and family `qwen` for `mtplx-qwen38-27b-optimized-speed-fp16`.
+- [Guessing] Whether one server serves both the builder and the reviewer (`--jit`) and what it reports about a model that isn't loaded. V18 tests this.
 - [Certain] GitHub recommends at least 128k tokens of context for models used with Copilot CLI and requires tool calling and streaming.
 
 ### 13.5 Hardware guidance
 
 | Machine | Builder | Reviewer | Expectation |
 | --- | --- | --- | --- |
-| 24 to 32 GB GPU | `qwen3.6:27b` at about 60K context | A Devstral build around 24B, swapped in | [Likely] Small, contained issues. Each review waits for a model swap. Hybrid mode helps most here. |
-| About 128 GB unified memory | Devstral 2 123B or `gpt-oss:120b` | `qwen3.6:27b`, loaded alongside | [Likely] Room for 128k context. Slower output, better on multi-file work. |
-| 16 GB | None | `gpt-oss:20b` | [Guessing] Reviewer only. Squad sessions need Hybrid for everything, which defeats the purpose. |
+| 32 GB unified memory (my Mac Studio M2) | Qwen 3.8 27B Optimized Speed (`mtplx-qwen38-27b-optimized-speed-fp16`) at about 60K to 73K context | A non-Qwen model such as Gemma 4, swapped in | [Likely] Small, contained issues. Each review may wait for a model swap (V18). Hybrid mode helps most here. |
+| 64 GB or more unified memory | A larger Qwen pack from the MTPLX catalog | A non-Qwen model, loaded alongside | [Guessing] Room for 128k context. Better on multi-file work. |
+| 16 to 24 GB | None | A small non-Qwen model | [Guessing] Reviewer only. MTPLX recommends 32 GB for its 27B coding pack. Squad sessions need Hybrid for everything, which defeats the purpose. |
 
 ### 13.6 The Squad directive and config drift
 
 For a Hybrid repository, I give Squad this directive once, in an interactive session:
 
-> Use frontier/FRONTIER-MODEL for the Lead and the Tester. Use local/qwen3.6:27b for everyone else. Save this.
+> Use frontier/FRONTIER-MODEL for the Lead and the Tester. Use local/mtplx-qwen38-27b-optimized-speed-fp16 for everyone else. Save this.
 
 Expected result in `.squad/config.json`:
 
 ```json
 {
   "version": 1,
-  "defaultModel": "local/qwen3.6:27b",
+  "defaultModel": "local/mtplx-qwen38-27b-optimized-speed-fp16",
   "agentModelOverrides": {
     "lead": "frontier/FRONTIER-MODEL",
     "tester": "frontier/FRONTIER-MODEL"
@@ -724,7 +726,7 @@ The Reviewer gives every agent PR a review from a model family different from th
 
 ### 14.2 Requirements
 
-- **FR-REV-01** The Reviewer must call Ollama's chat endpoint with the JSON schema in the `format` field and temperature 0. [Certain] Ollama constrains output to a supplied JSON schema.
+- **FR-REV-01** The Reviewer must call MTPLX's OpenAI-compatible chat endpoint (`/v1/chat/completions`) with the appendix C schema and temperature 0, and validate the response against the schema. [Guessing] MTPLX constrains output when the schema is sent as `response_format`; if V17 shows it doesn't, the schema goes in the system prompt and validation with one retry does the work.
 - **FR-REV-02** The reviewer model must be from a different model family than the builder model. Settings must refuse to save the same model for both.
 - **FR-REV-03** The diff budget must default to 60 percent of the reviewer model's context. The plan and instructions take the rest.
 - **FR-REV-04** The Reviewer must never post an approving review. It posts a plain comment.
@@ -1019,7 +1021,7 @@ public async Task<IActionResult> OnGetLogStream(int jobId, CancellationToken ct)
 
 **Controls.** Pause, Resume, Stop (confirmation dialog that names the job).
 
-**Status strip.** Ollama reachable and which model is loaded, container runtime reachable, frontier sessions used today against the cap, GitHub rate limit remaining.
+**Status strip.** MTPLX reachable and which model is loaded, container runtime reachable, frontier sessions used today against the cap, GitHub rate limit remaining.
 
 **Acceptance.**
 
@@ -1035,7 +1037,7 @@ Tabs in an `<rhx-tab-group>`:
 | --- | --- |
 | Repositories | Add by `owner/name`. Per repository: app mode, model mode, profile, merge method, delete branch after merge, readiness check results with a Re-check button. |
 | Authors | The global allowlist and per-repository additions. |
-| Models | Ollama URL, builder model, reviewer model, context tokens. Frontier: enabled, provider type, base URL, model id, key status (set or not set, never the value). |
+| Models | MTPLX URL, builder model, reviewer model, context tokens. Frontier: enabled, provider type, base URL, model id, key status (set or not set, never the value). |
 | Limits | Time limit per job type, fix round limit, automatic retries, frontier sessions per day, build window, sync interval, log retention. |
 | Tokens | App token and sandbox token: set or not set, the login they belong to, permissions found, expiry date when GitHub reports one. |
 | About | App version, htmxRazor version, pinned Copilot CLI and Squad CLI versions in the sandbox image, data directory path. |
@@ -1394,11 +1396,11 @@ Rules: same as the build stage.
     "TimeLimitsMinutes": {
       "Plan": 15, "Build": 60, "SquadReview": 20, "SecondReview": 10, "Fix": 40, "RescueBuild": 60
     },
-    "Ollama": {
-      "BaseUrl": "http://localhost:11434",
-      "SandboxBaseUrl": "http://host.docker.internal:11434/v1",
-      "BuilderModel": "qwen3.6:27b",
-      "ReviewerModel": "devstral:24b",
+    "LocalModel": {
+      "BaseUrl": "http://127.0.0.1:8000",
+      "SandboxBaseUrl": "http://host.docker.internal:8000/v1",
+      "BuilderModel": "mtplx-qwen38-27b-optimized-speed-fp16",
+      "ReviewerModel": "REVIEWER-MODEL",
       "BuilderContextTokens": 60000,
       "ReviewerContextTokens": 32000
     },
@@ -1425,7 +1427,7 @@ Rules: same as the build stage.
 }
 ```
 
-[Likely] `devstral:24b` is the Ollama tag for a 24B Devstral build. I confirm the exact tag with `ollama list` when I pull it.
+`REVIEWER-MODEL` is a placeholder for a non-Qwen model id from the MTPLX catalog, confirmed with `/v1/models`. When MTPLX runs on another Mac, `BaseUrl` and `SandboxBaseUrl` hold its tailnet address, set in user secrets or environment variables, never in the repository.
 
 ### 20.2 Secrets
 
@@ -1437,6 +1439,7 @@ Set with `dotnet user-secrets` in development, or environment variables for a pu
 | `Foreman:GitHub:SandboxToken` | `Foreman__GitHub__SandboxToken` | Any Run-mode repository |
 | `Foreman:GitHub:WatchToken` | `Foreman__GitHub__WatchToken` | Any Watch-mode repository |
 | `Foreman:Frontier:ApiKey` | `Foreman__Frontier__ApiKey` | Any Hybrid repository |
+| `Foreman:LocalModel:ApiKey` | `Foreman__LocalModel__ApiKey` | When MTPLX requires an API key (any server not on localhost) |
 
 ### 20.3 Startup behavior
 
@@ -1492,21 +1495,21 @@ Then a session can't satisfy the approval rule, whatever it runs. [Likely] This 
 
 ### 21.4 Privacy statement for the README
 
-In local-only mode, Foreman sends nothing to any model provider. It talks to GitHub (which already hosts the code) and to Ollama on the same machine. In hybrid mode, the plan, Squad review and rescue sessions send the issue text and the code they read to the frontier provider I configured, under that provider's data terms. Foreman itself collects no telemetry.
+In local-only mode, Foreman sends nothing to any model provider. It talks to GitHub (which already hosts the code) and to MTPLX on a Mac I own, either the same machine or another one reached over Tailscale, which encrypts the traffic. In hybrid mode, the plan, Squad review and rescue sessions send the issue text and the code they read to the frontier provider I configured, under that provider's data terms. Foreman itself collects no telemetry.
 
 ---
 
 ## 22. Things to verify
 
-Every [Guessing] and most [Likely] items in this spec, in the order I'd test them. Phase M0 covers V1 to V5.
+Every [Guessing] and most [Likely] items in this spec, in the order I'd test them. Phase M0 covers V1 to V5, V17 and V18.
 
 | ID | Question | How I test it | If the answer is no |
 | --- | --- | --- | --- |
 | V1 | Does Squad's coordinator work on a local model through Copilot CLI? | Three small issues by hand on a throwaway private repo. | Try Hybrid with the Lead on a frontier model, then a bigger local model, then `squad init --client opencode`. |
 | V2 | Does `copilot --agent squad -p "..."` run Squad non-interactively and exit? | Run the plan prompt by hand. | Use Ralph's `--agent-cmd` path, or drive sessions through the Copilot SDK. |
 | V3 | Which tool names does Squad need allowed, including the one that spawns agents? Does programmatic mode require `--allow-all-tools`? | Start with the allow lists in 12.4 and read the denials in the log. | Switch to `--allow-all-tools` plus deny lists. |
-| V4 | Does `.squad/config.json` accept `provider/model` names, and does the coordinator honor them? | Give the directive in 13.6, then watch which model each agent calls in Ollama's log. | Route per session only: drop agent overrides and let `COPILOT_MODEL` decide. |
-| V5 | Does Ollama need `/v1` on the base URL for Copilot CLI? | Try both. GitHub's example omits it and Ollama's includes it. | Use whichever works. |
+| V4 | Does `.squad/config.json` accept `provider/model` names, and does the coordinator honor them? | Give the directive in 13.6, then watch which model each agent calls with `mtplx trace` or the MTPLX dashboard. | Route per session only: drop agent overrides and let `COPILOT_MODEL` decide. |
+| V5 | Does Copilot CLI need `/v1` on the MTPLX base URL? | Try both with provider type `openai`, then `anthropic` against `/v1/messages`. | Use whichever works. |
 | V6 | Which fine-grained token permissions let me read check results and branch protection? | Call the endpoints with a test token and read `x-accepted-github-permissions`. | Fall back to commit statuses, or enter required check names by hand in Settings. |
 | V7 | Does a session with a remote provider in its providers file still honor `COPILOT_OFFLINE=true`? | Run a hybrid plan session and watch outbound connections at the proxy. | Unset it for frontier jobs only and rely on the proxy allowlist. |
 | V8 | Can Scribe run with no write access outside `.squad/`? | Run a plan session with `write(.squad/**)` only. | Give plan and review sessions full write and discard non-`.squad/` changes at exit. |
@@ -1515,9 +1518,11 @@ Every [Guessing] and most [Likely] items in this spec, in the order I'd test the
 | V11 | Do 304 responses avoid the rate limit for these list calls? | Compare the remaining count before and after. | Lengthen the sync interval. |
 | V12 | What happens in a Build session when an agent override names a model missing from the local providers file? | Run a Hybrid build. | Add "use the session model for every agent" to build.md and fix.md. |
 | V13 | Does the CLI print token usage in programmatic mode? | Read a session log. | Leave usage empty and count sessions only. |
-| V14 | Can the container reach Ollama on each OS without exposing port 11434 to the LAN? | Test on Windows first. | Run Ollama in a container on the same sandbox network. |
+| V14 | Can the sandbox container reach MTPLX, on the same Mac or over Tailscale, without exposing port 8000 to anyone else? | From a container on the sandbox network, `curl` the MTPLX `/v1/models`. | Use the Tailscale IP, or a Tailscale sidecar container on the sandbox network. MTPLX can't run in a container. |
 | V15 | Is Ralph really unable to wait for a plan approval? | Read Ralph's docs and source for a `go:` gate. | Revisit decision D2 for milestone M5. |
 | V16 | Do the htmxRazor tags and attributes I haven't seen in an example match what this spec uses? Does the library handle antiforgery, tab lazy-loading and opening a drawer from a table row on its own? | Build the M1 layout and Inbox against the docs pages. | Keep the small `htmx:configRequest` script and plain `hx-get` attributes. Since it's my library, add what's missing there. |
+| V17 | Does MTPLX constrain chat output to a JSON schema sent as `response_format`? | Send the reviewer a small diff ten times at temperature 0 with the appendix C schema, and validate every reply. | Put the schema in the system prompt, validate and retry once (FR-REV-01). |
+| V18 | Can one MTPLX server serve the builder and the reviewer, and what does it report about each? | `mtplx serve --jit`, call both model ids, time the swap, and save `/v1/models` and `/health`. | Two servers on two ports, or configured values that Settings labels as configured. |
 
 ---
 
@@ -1535,7 +1540,7 @@ Every [Guessing] and most [Likely] items in this spec, in the order I'd test the
 | NFR-08 | The UI meets WCAG 2.1 AA for contrast, focus visibility and keyboard access. |
 | NFR-09 | The app runs on Windows, macOS and Linux with no code changes. Paths come from configuration. |
 | NFR-10 | Structured logs (JSON lines) for the app, with a correlation id per job. An optional OpenTelemetry exporter, off by default. |
-| NFR-11 | No outbound network call from the app except to GitHub and to the configured Ollama address. No update check, no telemetry. |
+| NFR-11 | No outbound network call from the app except to GitHub and to the configured MTPLX address. No update check, no telemetry. |
 | NFR-12 | Supported browsers: current Chrome, Edge, Firefox and Safari. |
 | NFR-13 | The whole solution builds with `dotnet build` and tests with `dotnet test`, with no other tool installed. |
 
@@ -1565,7 +1570,7 @@ foreman/
       Queue/        QueueService, JobPicker, FrontierBudget
       Runner/       ISessionRunner, ContainerRunner, FakeRunner, LogHub, PromptBuilder, Scrubber
       Routing/      ProvidersFileWriter, RouteTable, DriftCheck
-      Reviewer/     ReviewerService, OllamaClient, FindingParser, SquadReviewParser
+      Reviewer/     ReviewerService, LocalModelClient, FindingParser, SquadReviewParser
       Merge/        MergeService, Preconditions
       Memory/       MemoryScanner, FlagRules, RevertService
       Audit/        AuditWriter
@@ -1609,7 +1614,7 @@ Conventions:
 
 ### 25.2 Rules
 
-- **TEST-01** The suite must run offline with no token, no Ollama and no container runtime.
+- **TEST-01** The suite must run offline with no token, no MTPLX and no container runtime.
 - **TEST-02** Every requirement ID in sections 8 to 15 must be named in at least one test's display name or trait.
 - **TEST-03** A security test must post each of these as agent-written text and assert that the rendered page contains it only in encoded form: a `<script>` tag, an `<img onerror>` tag, a Markdown image link, an `hx-get` attribute.
 - **TEST-04** A test must assert that no handler other than `Review/Detail.OnPostMerge` can reach `MergeService`.
@@ -1713,7 +1718,7 @@ Each milestone ends with a gate I judge by hand. I don't start the next one unti
 
 ### M0: Prove Squad on a local model (no app code)
 
-**Work.** Install Ollama and pull the builder model with a raised context. Install Copilot CLI and Squad CLI. `squad init` on a throwaway private repository. Run interactive sessions with the settings in section 13. Give Squad three small issues. Then run the plan and build prompts from 19.4 by hand with `-p`.
+**Work.** Install MTPLX and serve the builder model with a raised context, and install a reviewer model from a different family. Install Copilot CLI and Squad CLI. `squad init` on a throwaway private repository. Run interactive sessions with the settings in section 13. Give Squad three small issues. Then run the plan and build prompts from 19.4 by hand with `-p`.
 
 **Record.** For each run: model, context size, time taken, whether the coordinator routed work, whether an agent edited files and ran tests, whether Scribe wrote memory, any context or tool errors.
 
@@ -1987,8 +1992,7 @@ ENV COPILOT_OFFLINE=true \
 - Copilot CLI: adding models and `providers.json`: https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-llm-models
 - Copilot CLI: programmatic reference: https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference
 - Copilot CLI: allowing tools: https://docs.github.com/en/copilot/how-tos/copilot-cli/allowing-tools
-- Ollama: Copilot CLI integration: https://docs.ollama.com/integrations/copilot-cli
-- Ollama: structured outputs: https://docs.ollama.com/capabilities/structured-outputs
+- MTPLX: https://pypi.org/project/mtplx/ (Apache-2.0, Apple Silicon only)
 - htmxRazor: https://htmxrazor.com/ and https://github.com/cwoodruff/htmxRazor
 - htmxRazor on NuGet: https://www.nuget.org/packages/htmxRazor/
 - Earlier plan: "Software Factory with GitHub Squad and Local LLMs": https://claude.ai/artifact/2JMB7gjFGVFJnjDA684fcH
