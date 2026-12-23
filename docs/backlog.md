@@ -19,7 +19,7 @@ This file turns `docs/Foreman-Specification.md` (the spec) into GitHub milestone
 | `test` | Build work: tests that span features | Claude, in a later session | `0e8a16` |
 | `docs` | Build work: documentation | Claude, in a later session | `0075ca` |
 | `human` | Work only Woody can do: running models by hand, creating tokens, repository settings, manual checks | Woody | `d93f0b` |
-| `verify` | One per V1 to V16 in spec section 22, plus V17 and V18 added for MTPLX: the question, how to test it and the fallback | Woody, sometimes with Claude's help | `fbca04` |
+| `verify` | One per V1 to V16 in spec section 22, including V17 and V18, added for MTPLX in spec 0.2: the question, how to test it and the fallback | Woody, sometimes with Claude's help | `fbca04` |
 | `decision` | One per O1 to O8 in spec section 28: the options and the lean | Woody | `5319e7` |
 | `gate` | One per milestone: the gate from spec section 27 as a checklist | Woody | `b60205` |
 | `optional` | M5 items | Nobody yet | `ededed` |
@@ -64,7 +64,7 @@ No app code. Every issue here is Woody's. Record results in a comment on each is
 - Assignee: @me
 
 #### Summary
-MTPLX already runs on a Mac Studio M2 with 32 GB, reached over Tailscale at `http://<studio>.<tailnet>.ts.net:8000/v1` (the real name stays out of this public repository), serving `mtplx-qwen38-27b-optimized-speed-fp16`. Foreman and the sandbox are assumed to run on another machine (this MacBook) and reach it over the tailnet. What's left is a reviewer model from a different family, and a record of the setup for decision O2. The spec names Ollama on the same machine here; see Spec questions.
+MTPLX already runs on a Mac Studio M2 with 32 GB, reached over Tailscale at `http://<studio>.<tailnet>.ts.net:8000/v1` (the real name stays out of this public repository), serving `mtplx-qwen38-27b-optimized-speed-fp16`. Foreman and the sandbox are assumed to run on another machine (this MacBook) and reach it over the tailnet. What's left is a reviewer model from a different family, and a record of the setup for decision O2. Spec 0.2 covers this setup.
 
 Checked on 2026-12-23: `/v1/models` reports a context of 73,728 tokens, `/health` reports model family `qwen`, and the server runs with `--no-auth`.
 
@@ -157,14 +157,14 @@ B-001, B-002
 #### Out of scope
 How the container reaches MTPLX (V14, B-076).
 
-### B-004: V17 (new): Does MTPLX constrain chat output to a JSON schema?
+### B-004: V17: Does MTPLX constrain chat output to a JSON schema?
 
 - Milestone: M0: Prove Squad on a local model
 - Labels: `verify`, `area:reviewer`
 - Assignee: @me
 
 #### Summary
-Not in the spec. The Reviewer (FR-REV-01) relies on Ollama's schema-constrained `format` field, and MTPLX's docs don't say whether it honors `response_format` with a JSON schema. The Reviewer lands in M3, but this is placed in M0 because you are running MTPLX by hand here, and a no changes the Reviewer's design.
+Added in spec 0.2. In spec 0.1 the Reviewer (FR-REV-01) relied on Ollama's schema-constrained `format` field, and MTPLX's docs don't say whether it honors `response_format` with a JSON schema. The Reviewer lands in M3, but this is placed in M0 because you are running MTPLX by hand here, and a no changes the Reviewer's design.
 
 #### Spec
 Sections: 14.1, 14.2, appendix C
@@ -185,14 +185,14 @@ B-001
 #### Out of scope
 Building the client (B-097).
 
-### B-005: V18 (new): Can one MTPLX server serve both models, and what does it report about them?
+### B-005: V18: Can one MTPLX server serve both models, and what does it report about them?
 
 - Milestone: M0: Prove Squad on a local model
 - Labels: `verify`, `area:routing`
 - Assignee: @me
 
 #### Summary
-Not in the spec. Ollama swaps models on demand and reports each model's context and family. Settings, the readiness checks and the reviewer rule depend on that (FR-ROUTE-04, FR-ROUTE-05, FR-REV-02). Part of this is already known from the running server; what's left is serving two models.
+Added in spec 0.2. Ollama swapped models on demand and reported each model's context and family. Settings, the readiness checks and the reviewer rule depend on that (FR-ROUTE-04, FR-ROUTE-05, FR-REV-02). Part of this is already known from the running server; what's left is serving two models.
 
 Known on 2026-12-23: `/v1/models` lists the served model with `context_length` (73,728). `/health` reports the loaded model, its `model_family` (`qwen`) and whether an API key is required.
 
@@ -378,7 +378,7 @@ Requirements: None
 
 #### Acceptance criteria
 - [ ] V1 to V5 answered: B-006, B-008, B-009, B-007 and B-003 are closed with their answers recorded.
-- [ ] V17 and V18 (added for MTPLX) answered: B-004 and B-005 are closed with their answers recorded.
+- [ ] V17 and V18 answered: B-004 and B-005 are closed with their answers recorded.
 - [ ] At least two of three issues in B-010 end in a draft PR I'd consider merging.
 - [ ] If not: repeat with Hybrid (Lead on a frontier model) before deciding on hardware. That needs a frontier key in `~/.copilot/providers.json` by hand. Foreman's own key setup is B-072.
 - [ ] Hardware notes are ready for decision O2 (B-069).
@@ -4102,7 +4102,7 @@ Things in the spec that are wrong, contradictory or missing. Each says the readi
 | SQ-24 | 27 (M5), 28 (O3) | O3's lean is "App by M4", but the GitHub App identity is listed under optional M5. | It stays in M5 as optional (B-137). Decision O3 (B-068) may move it to M4. |
 | SQ-25 | 27 (M5) | M5 has no gate. | No gate issue for M5. |
 | SQ-26 | 4.3, 9.5 | Factory repositories are private and need branch protection, which on a personal account requires a paid GitHub plan. Foreman's own repository is public, so it doesn't. | Noted in B-073 as something to confirm. |
-| SQ-27 | 4.2, 6, 9.5, 12.3, 13, 14.2, 16.9, 16.10, 20.1, 21.4, 22 (V5, V14), appendix F | You chose MTPLX instead of Ollama on 2026-12-23. The spec names Ollama throughout, including in requirement text: FR-REV-01 ("Ollama's chat endpoint with the JSON schema in the `format` field"), FR-ROUTE-01, FR-ROUTE-04, FR-ROUTE-05 and NFR-11. | Every requirement that names Ollama is read as "the local model server (MTPLX)". The 20.1 `Ollama` section becomes `LocalModel` (`BaseUrl`, `SandboxBaseUrl`, model ids, context windows and an optional API key). Ollama's Modelfile and `num_ctx` become MTPLX's `--context-window`. Two new verify items cover what Ollama gave for free: schema-constrained output (V17, B-004) and model and context reporting (V18, B-005). The spec still says Ollama; I haven't edited it. |
+| SQ-27 | 4.2, 6, 9.5, 12.3, 13, 14.2, 16.9, 16.10, 20.1, 21.4, 22 (V5, V14), appendix F | You chose MTPLX instead of Ollama on 2026-12-23. Spec 0.1 named Ollama throughout, including in requirement text: FR-REV-01 ("Ollama's chat endpoint with the JSON schema in the `format` field"), FR-ROUTE-01, FR-ROUTE-04, FR-ROUTE-05 and NFR-11. | Every requirement that names Ollama is read as "the local model server (MTPLX)". The 20.1 `Ollama` section becomes `LocalModel` (`BaseUrl`, `SandboxBaseUrl`, model ids, context windows and an optional API key). Ollama's Modelfile and `num_ctx` become MTPLX's `--context-window`. Two new verify items cover what Ollama gave for free: schema-constrained output (V17, B-004) and model and context reporting (V18, B-005). Resolved: spec 0.2 (2026-12-23) names MTPLX throughout, adds V17 and V18, and adds the `Foreman:LocalModel:ApiKey` secret. |
 | SQ-28 | 4.2, NFR-09, 22 (V14) | MTPLX runs only on Apple Silicon Macs (M1 or newer, macOS 14+). The spec supports Windows, macOS and Linux for the whole setup, and says to test the container's model access on Windows first. | The app stays cross-platform and Watch mode needs no model, so it still runs anywhere. Run mode needs a Mac with MTPLX, and the README says so. V14 is tested on macOS only (B-076). |
 | SQ-29 | 24 (dependencies), README | MTPLX's license asks products built on it to show "Powered by MTPLX". Foreman calls it as a separate local server and ships none of its code, so this [Likely] doesn't apply. | No attribution in the UI. The README names MTPLX as the supported local model server. Your call if you read the license differently. |
 | SQ-30 | 1, 6, 21.4 | The model server runs on another machine you own (a Mac Studio, over Tailscale), not on the machine that runs Foreman. The spec's privacy statement says Foreman talks "to Ollama on the same machine", and its system context puts the model server inside "My machine". | The Studio counts as part of your machine for the privacy line: prompts still go to no model provider. Traffic between the two machines is encrypted by Tailscale. The README says the local model server may be another machine you control. |
