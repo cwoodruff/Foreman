@@ -19,7 +19,7 @@ This file turns `docs/Foreman-Specification.md` (the spec) into GitHub milestone
 | `test` | Build work: tests that span features | Claude, in a later session | `0e8a16` |
 | `docs` | Build work: documentation | Claude, in a later session | `0075ca` |
 | `human` | Work only Woody can do: running models by hand, creating tokens, repository settings, manual checks | Woody | `d93f0b` |
-| `verify` | One per V1 to V16 in spec section 22: the question, how to test it and the fallback | Woody, sometimes with Claude's help | `fbca04` |
+| `verify` | One per V1 to V16 in spec section 22, plus V17 and V18 added for MTPLX: the question, how to test it and the fallback | Woody, sometimes with Claude's help | `fbca04` |
 | `decision` | One per O1 to O8 in spec section 28: the options and the lean | Woody | `5319e7` |
 | `gate` | One per milestone: the gate from spec section 27 as a checklist | Woody | `b60205` |
 | `optional` | M5 items | Nobody yet | `ededed` |
@@ -28,7 +28,7 @@ This file turns `docs/Foreman-Specification.md` (the spec) into GitHub milestone
 | `area:pipeline` | Pipeline state machine and effect checks | | `bfdadc` |
 | `area:queue` | Queue module | | `bfdadc` |
 | `area:runner` | Runner module and the sandbox | | `bfdadc` |
-| `area:routing` | Model routing and Ollama | | `bfdadc` |
+| `area:routing` | Model routing and the local model server (MTPLX) | | `bfdadc` |
 | `area:reviewer` | Reviewer module (second model) | | `bfdadc` |
 | `area:merge` | Gates and Merge | | `bfdadc` |
 | `area:memory` | Memory module | | `bfdadc` |
@@ -57,39 +57,33 @@ Label names the spec reserves for the pipeline (section 8.6) are not used here: 
 
 No app code. Every issue here is Woody's. Record results in a comment on each issue, using the table in its body, then close it.
 
-### B-001: Install Ollama and create the builder model with a raised context
+### B-001: Install MTPLX and serve the builder model with a raised context
 
 - Milestone: M0: Prove Squad on a local model
 - Labels: `human`, `area:routing`
 - Assignee: @me
 
 #### Summary
-Squad needs a local model with a much larger context than Ollama's default. This sets up Ollama, the builder model with a raised context and the reviewer model, and records the hardware, which feeds decision O2 later.
+Squad needs a local model with a large context. This sets up MTPLX (3.1.0 is already installed on this Mac), the builder model with a raised context and a reviewer model from a different family, and records the hardware for decision O2. MTPLX runs only on Apple Silicon (M1 or newer, macOS 14+). The spec names Ollama here; see Spec questions.
 
 #### Spec
 Sections: 4.2, 13.4, 13.5, 20.1, 27 (M0)
 Requirements: None (setup for V1 to V5)
 
 #### Acceptance criteria
-- [ ] Ollama is installed and `ollama --version` prints a version.
-- [ ] The builder model is pulled: `ollama pull qwen3.6:27b` (confirm the tag with `ollama list`).
-- [ ] A Modelfile raises its context, then the model is created from it:
-  ```
-  FROM qwen3.6:27b
-  PARAMETER num_ctx 60000
-  ```
-  `ollama create <name> -f Modelfile`. Record the name you chose, because the providers file and `COPILOT_MODEL` must use the same name.
-- [ ] `ollama show <name>` reports the raised context. Record the number.
-- [ ] The reviewer model is pulled (the spec's default is `devstral:24b` [Likely], confirm the tag with `ollama list`).
+- [ ] `mtplx --version` prints 3.1.0 or later and `mtplx doctor` passes.
+- [ ] The builder model is installed. MTPLX recommends Qwen 3.8 27B Optimized Speed for coding (`mtplx pull <repo>`, confirm the repo id in the MTPLX catalog). It recommends 32 GB or more and this Mac has 24 GB, so record whether it loads, and fall back to a smaller Qwen pack if it doesn't.
+- [ ] The builder is served with a raised context: `mtplx serve --model <repo> --context-window 60000`. Record the model id `/v1/models` reports, because the providers file and `COPILOT_MODEL` must use that id.
+- [ ] A reviewer model from a different family is installed (Gemma 4 is in the catalog; check what else fits). The two models already on this Mac (Qwen 3.5 9B and MiMo V2.6 Qwen 9B) are both Qwen-based, so neither satisfies FR-REV-02 as the reviewer.
 
 Record in a comment:
 
 | Item | Value |
 | --- | --- |
-| Machine and GPU or unified memory | |
-| Ollama version | |
-| Builder model name and context | |
-| Reviewer model tag | |
+| Machine and unified memory | |
+| MTPLX version | |
+| Builder repo, served id and context window | |
+| Reviewer repo and family | |
 | Can both load at once? | |
 
 #### Tests
@@ -99,7 +93,7 @@ None. Manual setup.
 Nothing
 
 #### Out of scope
-Choosing hardware (B-067, decision O2). Raising the context to 128k, which GitHub recommends, unless 60k fails in B-004.
+Choosing hardware (B-069, decision O2). Raising the context to 128k, which GitHub recommends, unless 60k fails in B-006.
 
 ### B-002: Install Copilot CLI and Squad CLI on a throwaway private repository
 
@@ -120,7 +114,7 @@ Requirements: None (setup for V1 to V5)
 - [ ] Squad CLI installed and healthy: `npm install -g @bradygaster/squad-cli@latest`, then `squad --version && squad doctor`. Record the version.
 - [ ] A throwaway private repository exists and is cloned: `gh repo create <name> --private --clone`.
 - [ ] `squad init` ran in it, and `.github/agents/squad.agent.md` and `.squad/` exist.
-- [ ] `~/.copilot/providers.json` holds only the local provider from spec 13.2 (no remote provider), and these are set in the shell you test from: `COPILOT_OFFLINE=true`, `COPILOT_PROVIDERS_CONFIG=~/.copilot/providers.json`, `COPILOT_MODEL=local/<builder name from B-001>`.
+- [ ] `~/.copilot/providers.json` holds only the local provider from spec 13.2, with its `baseUrl` pointed at MTPLX (no remote provider), and these are set in the shell you test from: `COPILOT_OFFLINE=true`, `COPILOT_PROVIDERS_CONFIG=~/.copilot/providers.json`, `COPILOT_MODEL=local/<builder name from B-001>`.
 
 Record in a comment: Copilot CLI version, Squad CLI version, repository name, `squad doctor` output.
 
@@ -131,26 +125,26 @@ None. Manual setup.
 B-001
 
 #### Out of scope
-Casting the team for a real factory repository (B-071). The sandbox container (B-079).
+Casting the team for a real factory repository (B-073). The sandbox container (B-081).
 
-### B-003: V5: Does Ollama need /v1 on the base URL for Copilot CLI?
+### B-003: V5: Which base URL does Copilot CLI need for MTPLX?
 
 - Milestone: M0: Prove Squad on a local model
 - Labels: `verify`, `area:routing`
 - Assignee: @me
 
 #### Summary
-GitHub's example omits `/v1` on the Ollama base URL and Ollama's own docs include it. Every providers file Foreman writes depends on the answer, so it comes first.
+The spec's V5 asks whether Ollama needs `/v1` on its base URL. With MTPLX the same question applies: it serves an OpenAI-compatible API under `/v1` on `127.0.0.1:8000`. Every providers file Foreman writes depends on the exact form.
 
 #### Spec
 Sections: 13.2, 20.1, 22 (V5)
 Requirements: None (feeds FR-ROUTE-01)
 
 #### Acceptance criteria
-- [ ] Question: does Ollama need `/v1` on the base URL for Copilot CLI?
-- [ ] Test: try both. Set `baseUrl` in `~/.copilot/providers.json` to `http://localhost:11434/v1`, run `copilot -p "Say hello"`, then repeat with `http://localhost:11434`. Record which one answers.
-- [ ] Fallback if neither form is clearly right: use whichever works.
-- [ ] Answer recorded in a comment, with the exact `baseUrl` that worked and the CLI version.
+- [ ] Question: does Copilot CLI need `/v1` on the MTPLX base URL, with provider `type: "openai"`?
+- [ ] Test: set `baseUrl` in `~/.copilot/providers.json` to `http://127.0.0.1:8000/v1`, run `copilot -p "Say hello"`, then repeat with `http://127.0.0.1:8000`. If neither works with `openai`, try provider type `anthropic` against MTPLX's `/v1/messages`.
+- [ ] Fallback: use whichever works.
+- [ ] Answer recorded in a comment, with the exact `baseUrl`, provider type and CLI version.
 
 #### Tests
 None. Manual verification.
@@ -159,9 +153,65 @@ None. Manual verification.
 B-001, B-002
 
 #### Out of scope
-How the container reaches Ollama (V14, B-074).
+How the container reaches MTPLX (V14, B-076).
 
-### B-004: V1: Does Squad's coordinator work on a local model through Copilot CLI?
+### B-004: V17 (new): Does MTPLX constrain chat output to a JSON schema?
+
+- Milestone: M0: Prove Squad on a local model
+- Labels: `verify`, `area:reviewer`
+- Assignee: @me
+
+#### Summary
+Not in the spec. The Reviewer (FR-REV-01) relies on Ollama's schema-constrained `format` field, and MTPLX's docs don't say whether it honors `response_format` with a JSON schema. The Reviewer lands in M3, but this is placed in M0 because you are running MTPLX by hand here, and a no changes the Reviewer's design.
+
+#### Spec
+Sections: 14.1, 14.2, appendix C
+Requirements: None (feeds FR-REV-01)
+
+#### Acceptance criteria
+- [ ] Question: does MTPLX constrain `/v1/chat/completions` output to a supplied JSON schema?
+- [ ] Test: send the reviewer model a small diff ten times at temperature 0 with `response_format: {"type": "json_schema", "json_schema": {"name": "review", "schema": <appendix C>}}`, and check every reply against appendix C. Repeat with `{"type": "json_object"}`.
+- [ ] Fallback if no: put the schema in the system prompt, validate every reply against appendix C and retry once with the validation error (the retry FR-REV-01 already has).
+- [ ] Answer and sample replies recorded in a comment.
+
+#### Tests
+None. Manual verification.
+
+#### Blocked by
+B-001
+
+#### Out of scope
+Building the client (B-096).
+
+### B-005: V18 (new): Can one MTPLX server serve both models, and what does it report about them?
+
+- Milestone: M0: Prove Squad on a local model
+- Labels: `verify`, `area:routing`
+- Assignee: @me
+
+#### Summary
+Not in the spec. Ollama swaps models on demand and reports each model's context and family. Settings, the readiness checks and the reviewer rule depend on that (FR-ROUTE-04, FR-ROUTE-05, FR-REV-02). MTPLX has `--jit` (load installed models per request) and `--context-window`, but what `/v1/models` and `/health` report is not documented.
+
+#### Spec
+Sections: 13.3, 13.4, 13.5, 14.2
+Requirements: None (feeds FR-ROUTE-04, FR-ROUTE-05, FR-REV-02)
+
+#### Acceptance criteria
+- [ ] Question: can one `mtplx serve --jit` server answer for both the builder and the reviewer by model id, and how long does a swap take on 24 GB?
+- [ ] Test: start `mtplx serve --jit`, call each model id through `/v1/chat/completions` and time the swap. Save the JSON from `/v1/models`, `/health` and `/metrics`, and note whether each reports installed models, the loaded model, the context window and the model family.
+- [ ] Fallback if no: two servers on two ports if memory allows, with a separate reviewer URL in configuration. If nothing reports context or family, Foreman takes both from configuration and Settings says so.
+- [ ] Answer and the saved JSON recorded in a comment.
+
+#### Tests
+None. Manual verification.
+
+#### Blocked by
+B-001
+
+#### Out of scope
+Building the Models tab (B-087).
+
+### B-006: V1: Does Squad's coordinator work on a local model through Copilot CLI?
 
 - Milestone: M0: Prove Squad on a local model
 - Labels: `verify`, `area:runner`
@@ -192,9 +242,9 @@ None. Manual verification.
 B-003
 
 #### Out of scope
-Non-interactive `-p` runs (B-006, B-008).
+Non-interactive `-p` runs (B-008, B-010).
 
-### B-005: V4: Does .squad/config.json accept provider/model names, and does the coordinator honor them?
+### B-007: V4: Does .squad/config.json accept provider/model names, and does the coordinator honor them?
 
 - Milestone: M0: Prove Squad on a local model
 - Labels: `verify`, `area:routing`
@@ -210,7 +260,7 @@ Requirements: None (feeds FR-ROUTE-06)
 #### Acceptance criteria
 - [ ] Question: does `.squad/config.json` accept `provider/model` names, and does the coordinator honor them?
 - [ ] Test: in an interactive session, give a directive in the shape of 13.6 that names only the local provider, for example "Use local/<builder name> for everyone. Save this." Check the keys `defaultModel` and `agentModelOverrides` in `.squad/config.json`.
-- [ ] Watch which model each agent calls in Ollama's server log during the next session. Record what you saw.
+- [ ] Watch which model each agent calls during the next session, with `mtplx trace` or the MTPLX dashboard. Record what you saw.
 - [ ] Fallback if no: route per session only. Drop agent overrides and let `COPILOT_MODEL` decide.
 - [ ] Answer, the resulting `config.json` and the log evidence recorded in a comment.
 
@@ -218,12 +268,12 @@ Requirements: None (feeds FR-ROUTE-06)
 None. Manual verification.
 
 #### Blocked by
-B-004
+B-006
 
 #### Out of scope
-The frontier half of the directive (B-118, M4).
+The frontier half of the directive (B-120, M4).
 
-### B-006: V2: Does copilot --agent squad -p run Squad non-interactively and exit?
+### B-008: V2: Does copilot --agent squad -p run Squad non-interactively and exit?
 
 - Milestone: M0: Prove Squad on a local model
 - Labels: `verify`, `area:runner`
@@ -246,19 +296,19 @@ Requirements: None (feeds FR-RUN-01, FR-RUN-05)
 None. Manual verification.
 
 #### Blocked by
-B-004
+B-006
 
 #### Out of scope
-Settling the tool lists (B-007).
+Settling the tool lists (B-009).
 
-### B-007: V3: Which tool names does Squad need allowed, and does programmatic mode require --allow-all-tools?
+### B-009: V3: Which tool names does Squad need allowed, and does programmatic mode require --allow-all-tools?
 
 - Milestone: M0: Prove Squad on a local model
 - Labels: `verify`, `area:runner`
 - Assignee: @me
 
 #### Summary
-The allow and deny lists in 12.4 are a first draft. In particular the tool name that lets the coordinator spawn agents is unknown. The session command builder (B-081) is written from this answer.
+The allow and deny lists in 12.4 are a first draft. In particular the tool name that lets the coordinator spawn agents is unknown. The session command builder (B-083) is written from this answer.
 
 #### Spec
 Sections: 12.4, 22 (V3)
@@ -274,12 +324,12 @@ Requirements: None (feeds FR-RUN-09, FR-RUN-11)
 None. Manual verification.
 
 #### Blocked by
-B-006
+B-008
 
 #### Out of scope
-Whether Scribe can work with write access limited to `.squad/` (V8, B-073).
+Whether Scribe can work with write access limited to `.squad/` (V8, B-075).
 
-### B-008: Run the plan and build prompts by hand on three issues
+### B-010: Run the plan and build prompts by hand on three issues
 
 - Milestone: M0: Prove Squad on a local model
 - Labels: `human`, `area:runner`
@@ -304,12 +354,12 @@ Requirements: None
 None. Manual verification.
 
 #### Blocked by
-B-006, B-007
+B-008, B-009
 
 #### Out of scope
 Review and fix prompts (exercised in M3).
 
-### B-009: M0 gate: Prove Squad on a local model
+### B-011: M0 gate: Prove Squad on a local model
 
 - Milestone: M0: Prove Squad on a local model
 - Labels: `gate`, `area:runner`
@@ -323,16 +373,17 @@ Sections: 27 (M0)
 Requirements: None
 
 #### Acceptance criteria
-- [ ] V1 to V5 answered: B-004, B-006, B-007, B-005 and B-003 are closed with their answers recorded.
-- [ ] At least two of three issues in B-008 end in a draft PR I'd consider merging.
-- [ ] If not: repeat with Hybrid (Lead on a frontier model) before deciding on hardware. That needs a frontier key in `~/.copilot/providers.json` by hand. Foreman's own key setup is B-070.
-- [ ] Hardware notes are ready for decision O2 (B-067).
+- [ ] V1 to V5 answered: B-006, B-008, B-009, B-007 and B-003 are closed with their answers recorded.
+- [ ] V17 and V18 (added for MTPLX) answered: B-004 and B-005 are closed with their answers recorded.
+- [ ] At least two of three issues in B-010 end in a draft PR I'd consider merging.
+- [ ] If not: repeat with Hybrid (Lead on a frontier model) before deciding on hardware. That needs a frontier key in `~/.copilot/providers.json` by hand. Foreman's own key setup is B-072.
+- [ ] Hardware notes are ready for decision O2 (B-069).
 
 #### Tests
 None. Manual gate.
 
 #### Blocked by
-B-001, B-002, B-003, B-004, B-005, B-006, B-007, B-008
+B-001, B-002, B-003, B-004, B-005, B-006, B-007, B-008, B-009, B-010
 
 #### Out of scope
 Anything in M1.
@@ -341,7 +392,7 @@ Anything in M1.
 
 M1 build work can start while M0 is still running, because Watch mode doesn't need Squad on a local model.
 
-### B-010: Scaffold the solution
+### B-012: Scaffold the solution
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `chore`, `area:ui`
@@ -359,7 +410,7 @@ Requirements: NFR-13, TEST-01
 - [ ] `Program.cs` follows the htmxRazor setup in 16.1 (htmxRazor 2.1.2), listens on `http://127.0.0.1:5080` and maps `/health` (200). `/` redirects to `/Inbox`.
 - [ ] `Features/Shared/_Layout.cshtml` is appendix G cut down to what works today (antiforgery meta tag and `htmx:configRequest` listener, theme attribute, toast container, components in use). `/Inbox` shows an `rhx-callout` with "Nothing needs you."
 - [ ] `dotnet build` has zero warnings. `dotnet test` passes with the network off. `.github/workflows/build.yml` runs both on pull requests, with every action pinned to a commit SHA, in a job named `build-test`.
-- [ ] `CLAUDE.md`, `README.md` (with the 21.4 privacy statement), `LICENSE` (MIT), `CONTRIBUTING.md`, `SECURITY.md`, `.gitignore` and `.editorconfig` exist.
+- [ ] `CLAUDE.md`, `README.md` (with the 21.4 privacy statement, naming MTPLX where it says Ollama), `LICENSE` (MIT), `CONTRIBUTING.md`, `SECURITY.md`, `.gitignore` and `.editorconfig` exist.
 
 #### Tests
 - Unit: one passing test, `NFR-13: solution builds and tests with dotnet alone`.
@@ -369,16 +420,16 @@ Requirements: NFR-13, TEST-01
 Nothing
 
 #### Out of scope
-`.squad/` changes, `sandbox/`, `factory/` scripts, `profiles/`, the data model, prompts and every module. The full gate workflow (B-041). The CSP nonce in the layout script (B-021).
+`.squad/` changes, `sandbox/`, `factory/` scripts, `profiles/`, the data model, prompts and every module. The full gate workflow (B-043). The CSP nonce in the layout script (B-023).
 
-### B-011: V16: Do the htmxRazor tags and attributes in the spec match the library?
+### B-013: V16: Do the htmxRazor tags and attributes in the spec match the library?
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `verify`, `area:ui`
 - Assignee: @me
 
 #### Summary
-The spec uses several htmxRazor tags it hasn't seen in a published example, and assumes things about antiforgery, lazy tabs and drawers. The scaffold (B-010) is the first build against the real package. Every UI issue that uses an unconfirmed tag is blocked by this one.
+The spec uses several htmxRazor tags it hasn't seen in a published example, and assumes things about antiforgery, lazy tabs and drawers. The scaffold (B-012) is the first build against the real package. Every UI issue that uses an unconfirmed tag is blocked by this one.
 
 #### Spec
 Sections: 16.1, 16.4, 22 (V16), appendix G
@@ -394,19 +445,19 @@ Requirements: None (feeds FR-UI-02 and every screen)
 None. Manual verification.
 
 #### Blocked by
-B-010
+B-012
 
 #### Out of scope
 Adding missing features to htmxRazor itself.
 
-### B-012: O4: Where do the scripted gates run?
+### B-014: O4: Where do the scripted gates run?
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `decision`, `area:ci`
 - Assignee: @me
 
 #### Summary
-The CI gate workflow (B-041) and branch protection (B-043) depend on where the gates run. Decide before they are built.
+The CI gate workflow (B-043) and branch protection (B-045) depend on where the gates run. Decide before they are built.
 
 #### Spec
 Sections: 5 (D10), 26, 28 (O4)
@@ -426,7 +477,7 @@ Nothing
 #### Out of scope
 Building either option.
 
-### B-013: O1: Product name
+### B-015: O1: Product name
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `decision`, `area:docs`
@@ -454,14 +505,14 @@ Nothing
 #### Out of scope
 Renaming code, which would be its own issue if the name changes.
 
-### B-014: O7: One repository or two for the open source project
+### B-016: O7: One repository or two for the open source project
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `decision`, `area:docs`
 - Assignee: @me
 
 #### Summary
-The 0.1 quick start (B-044) says where a sample factory lives. Decide before writing it.
+The 0.1 quick start (B-046) says where a sample factory lives. Decide before writing it.
 
 #### Spec
 Sections: 28 (O7)
@@ -481,7 +532,7 @@ Nothing
 #### Out of scope
 Writing the sample.
 
-### B-015: Create the Watch token
+### B-017: Create the Watch token
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `human`, `area:github`
@@ -506,9 +557,9 @@ None.
 Nothing
 
 #### Out of scope
-The app and sandbox tokens (B-017, B-069).
+The app and sandbox tokens (B-019, B-071).
 
-### B-016: Write the moka profile mapping
+### B-018: Write the moka profile mapping
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `human`, `area:sync`
@@ -532,16 +583,16 @@ None.
 Nothing
 
 #### Out of scope
-Writing the YAML file (B-032).
+Writing the YAML file (B-034).
 
-### B-017: Create the app token
+### B-019: Create the app token
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `human`, `area:github`
 - Assignee: @me
 
 #### Summary
-Foreman's own process needs a token that can write labels, comments and merges in Run mode. It is one of the fine-grained tokens in 18.2. It moved to M1 so V6 (B-018) can be tested with it. Scope it to the M0 throwaway repository and factory repositories, never to a Watch-mode repository (FR-MODE-03).
+Foreman's own process needs a token that can write labels, comments and merges in Run mode. It is one of the fine-grained tokens in 18.2. It moved to M1 so V6 (B-020) can be tested with it. Scope it to the M0 throwaway repository and factory repositories, never to a Watch-mode repository (FR-MODE-03).
 
 #### Spec
 Sections: 18.2, 20.2
@@ -559,16 +610,16 @@ None.
 Nothing
 
 #### Out of scope
-The sandbox token (B-069).
+The sandbox token (B-071).
 
-### B-018: V6: Which fine-grained token permissions read check results and branch protection?
+### B-020: V6: Which fine-grained token permissions read check results and branch protection?
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `verify`, `area:github`
 - Assignee: @me
 
 #### Summary
-The spec places V6 in M2. It moved to M1 by your decision, because the M1 checks sync (B-029) depends on it.
+The spec places V6 in M2. It moved to M1 by your decision, because the M1 checks sync (B-031) depends on it.
 
 #### Spec
 Sections: 18.1, 18.2, 22 (V6)
@@ -584,12 +635,12 @@ Requirements: None (feeds FR-GATE-02)
 None. Manual verification.
 
 #### Blocked by
-B-015, B-017
+B-017, B-019
 
 #### Out of scope
 Changing the token permission tables in the spec (that's yours to do after the answer).
 
-### B-019: Configuration: options, data directory and secrets
+### B-021: Configuration: options, data directory and secrets
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `chore`, `area:data`
@@ -603,7 +654,7 @@ Sections: 17.2, 20.1, 20.2
 Requirements: NFR-09
 
 #### Acceptance criteria
-- [ ] `appsettings.json` holds the 20.1 defaults (except values that are later issues' business), bound to options classes that are validated at startup.
+- [ ] `appsettings.json` holds the 20.1 defaults (except values that are later issues' business), bound to options classes that are validated at startup. The 20.1 `Ollama` section becomes `LocalModel` for MTPLX: `BaseUrl` `http://127.0.0.1:8000`, `SandboxBaseUrl` `http://host.docker.internal:8000/v1`, builder and reviewer model ids and context windows (see Spec questions).
 - [ ] `DataDir` expands environment variables. When it is unset or the variable doesn't exist on this OS, it falls back to the OS's local application data folder plus `Foreman`. The `logs/`, `work/`, `providers/` and `app-logs/` folders are created on start.
 - [ ] Secret keys from 20.2 are read only from configuration (user secrets or environment), and a test proves `appsettings.json` contains none of them.
 - [ ] No path is hard-coded with a separator. Paths are built with `Path.Combine`.
@@ -613,12 +664,12 @@ Requirements: NFR-09
 - Unit: `FR-SET-02: appsettings contains no secret keys`.
 
 #### Blocked by
-B-010
+B-012
 
 #### Out of scope
-The Tokens tab (B-038). Logging (B-020).
+The Tokens tab (B-040). Logging (B-022).
 
-### B-020: Structured JSON app logs with retention
+### B-022: Structured JSON app logs with retention
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `chore`, `area:data`
@@ -641,12 +692,12 @@ Requirements: NFR-10
 - Unit: `NFR-10: log line is valid JSON with the correlation id inside a scope`, `NFR-10: logs older than retention are deleted` (with a fake `TimeProvider`).
 
 #### Blocked by
-B-019
+B-021
 
 #### Out of scope
-Job log files and scrubbing (B-050).
+Job log files and scrubbing (B-052).
 
-### B-021: Loopback-only binding, Content-Security-Policy and no CORS
+### B-023: Loopback-only binding, Content-Security-Policy and no CORS
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:security`
@@ -663,19 +714,19 @@ Requirements: NFR-11
 - [ ] The app refuses to start when a configured URL isn't a loopback address, unless `Foreman:AllowNonLoopback` is `true`. The error names the URL.
 - [ ] Every response carries a Content-Security-Policy that allows script only from self and from a per-request nonce. The layout's antiforgery listener uses that nonce.
 - [ ] No CORS policy is registered, and a cross-origin preflight gets no `Access-Control-Allow-*` header.
-- [ ] Every named `HttpClient` the app registers targets only the configured GitHub API host or the configured Ollama address.
+- [ ] Every named `HttpClient` the app registers targets only the configured GitHub API host or the configured MTPLX address.
 
 #### Tests
-- Unit: `NFR-11: registered HttpClients target only GitHub and Ollama`, `T9: startup refuses a non-loopback URL`.
+- Unit: `NFR-11: registered HttpClients target only GitHub and MTPLX`, `T9: startup refuses a non-loopback URL`.
 - Page integration: `T10: responses carry a CSP with a nonce that matches the layout script`, `T9: preflight gets no CORS headers`.
 
 #### Blocked by
-B-019
+B-021
 
 #### Out of scope
-Antiforgery on POSTs (B-023). Encoding agent text (B-037, B-039).
+Antiforgery on POSTs (B-025). Encoding agent text (B-039, B-041).
 
-### B-022: Database and audit writer
+### B-024: Database and audit writer
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:data`
@@ -698,12 +749,12 @@ Requirements: None (base for FR-PIPE-03, FR-GH-04)
 - Module integration (in-memory SQLite): migrations apply on an empty database, `AuditWriter` writes the row fields, unknown action names throw, `FR-SET-01: Settings table refuses secret keys`.
 
 #### Blocked by
-B-019
+B-021
 
 #### Out of scope
-Snapshot tables (B-027, B-028, B-029). WorkItems and Jobs (B-046, B-049). The Audit screen (B-109).
+Snapshot tables (B-029, B-030, B-031). WorkItems and Jobs (B-048, B-051). The Audit screen (B-111).
 
-### B-023: Shared layout: rail counts, footer, toasts, partial responses and antiforgery
+### B-025: Shared layout: rail counts, footer, toasts, partial responses and antiforgery
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:ui`
@@ -727,12 +778,12 @@ Requirements: FR-UI-01, FR-UI-02, FR-UI-03, FR-UI-05, FR-UI-09
 - Page integration: `FR-UI-01: htmx request gets a partial, plain GET gets the full page`, `FR-UI-02: POST without antiforgery token returns 400`, `FR-UI-03: NavCounts wrapper polls every 15s only when visible`, `FR-UI-09: footer shows last sync, queue state and repository filter`, `FR-UI-05: toast helper sets the toast header`.
 
 #### Blocked by
-B-011, B-022
+B-013, B-024
 
 #### Out of scope
-Theme toggle, keyboard checks and the command palette (B-024). Real counts for Plans and Review (they read zero until their screens exist).
+Theme toggle, keyboard checks and the command palette (B-026). Real counts for Plans and Review (they read zero until their screens exist).
 
-### B-024: Theme toggle, keyboard access and command palette
+### B-026: Theme toggle, keyboard access and command palette
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:ui`
@@ -755,12 +806,12 @@ Requirements: FR-UI-08, NFR-08, NFR-12
 - Page integration: `FR-UI-08: every interactive element on the layout has an accessible name` (AngleSharp), `NFR-08: focusable elements are not removed from tab order`, theme cookie is read on the next render.
 
 #### Blocked by
-B-023
+B-025
 
 #### Out of scope
 Colour-contrast tooling. Palette entries for actions that don't exist yet.
 
-### B-025: Read-only GitHub client with recorded fixtures
+### B-027: Read-only GitHub client with recorded fixtures
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:github`
@@ -784,12 +835,12 @@ Requirements: FR-MODE-03, FR-SYNC-07
 - Module integration: replay handler serves a recorded issues list and fails on an unknown URL.
 
 #### Blocked by
-B-019
+B-021
 
 #### Out of scope
-Write calls (B-047). Rate limit handling (B-034).
+Write calls (B-049). Rate limit handling (B-036).
 
-### B-026: Settings: Repositories tab
+### B-028: Settings: Repositories tab
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:ui`
@@ -812,12 +863,12 @@ Requirements: FR-MODE-01
 - Page integration: `FR-MODE-01: new repository defaults to Watch`, `FR-MODE-01: repository has exactly one app mode`, invalid name returns 422 with a message, POST without antiforgery returns 400.
 
 #### Blocked by
-B-022, B-023, B-025
+B-024, B-025, B-027
 
 #### Out of scope
-Switching to Run (B-089). Model mode (B-117). Readiness checks (B-086).
+Switching to Run (B-091). Model mode (B-119). Readiness checks (B-088).
 
-### B-027: Sync issues on an interval with ETags
+### B-029: Sync issues on an interval with ETags
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:sync`
@@ -842,12 +893,12 @@ Requirements: FR-SYNC-01, FR-SYNC-02, FR-SYNC-05, NFR-07
 - Page integration: `/health` returns the last sync time.
 
 #### Blocked by
-B-025, B-026
+B-027, B-028
 
 #### Out of scope
-Pull requests (B-028). Comments (B-054). Rate limit backoff (B-034).
+Pull requests (B-030). Comments (B-056). Rate limit backoff (B-036).
 
-### B-028: Sync pull requests, changed files and diffs, linked to issues
+### B-030: Sync pull requests, changed files and diffs, linked to issues
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:sync`
@@ -871,12 +922,12 @@ Requirements: FR-SYNC-09
 - Module integration: diff over 2 MB is truncated and flagged.
 
 #### Blocked by
-B-027
+B-029
 
 #### Out of scope
-Checks and threads (B-029). Creating work items (B-055).
+Checks and threads (B-031). Creating work items (B-057).
 
-### B-029: Sync checks, review threads and required checks
+### B-031: Sync checks, review threads and required checks
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:sync`
@@ -900,12 +951,12 @@ Requirements: FR-GATE-02
 - Module integration: GraphQL rollup fixture parses into CheckRuns.
 
 #### Blocked by
-B-028, B-018
+B-030, B-020
 
 #### Out of scope
-The Checks tab (B-099). Hand-entered required checks (only if V6's fallback is chosen).
+The Checks tab (B-101). Hand-entered required checks (only if V6's fallback is chosen).
 
-### B-030: Sync .squad/team.md and .squad/config.json
+### B-032: Sync .squad/team.md and .squad/config.json
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:sync`
@@ -928,12 +979,12 @@ Requirements: None (feeds FR-MEM-03, FR-ROUTE-06)
 - Module integration: a missing file leaves the sync successful.
 
 #### Blocked by
-B-027
+B-029
 
 #### Out of scope
-Interpreting the config (B-088). Showing `routing.md` in Settings.
+Interpreting the config (B-090). Showing `routing.md` in Settings.
 
-### B-031: Watch-mode profiles: squad profile, custom template and repository override
+### B-033: Watch-mode profiles: squad profile, custom template and repository override
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:sync`
@@ -956,38 +1007,38 @@ Requirements: FR-SYNC-10, FR-SYNC-11
 - Unit: `FR-SYNC-10: each squad profile rule maps its example to the right state`, `FR-SYNC-10: first matching rule wins`, `FR-SYNC-10: wildcard none_labels excludes squad:lead`, `FR-SYNC-11: repository override replaces the profile`, `FR-SYNC-11: invalid override falls back`.
 
 #### Blocked by
-B-028, B-029
+B-030, B-031
 
 #### Out of scope
-The `moka` profile (B-032).
+The `moka` profile (B-034).
 
-### B-032: Ship the moka profile
+### B-034: Ship the moka profile
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:sync`
 - Assignee: none
 
 #### Summary
-Add `profiles/moka.yaml` from the mapping decided in B-016, so the second profile FR-SYNC-11 requires is real.
+Add `profiles/moka.yaml` from the mapping decided in B-018, so the second profile FR-SYNC-11 requires is real.
 
 #### Spec
 Sections: 9.4
 Requirements: FR-SYNC-11
 
 #### Acceptance criteria
-- [ ] `profiles/moka.yaml` encodes the mapping from B-016 exactly, or the profile is removed from the requirement on Woody's decision.
+- [ ] `profiles/moka.yaml` encodes the mapping from B-018 exactly, or the profile is removed from the requirement on Woody's decision.
 - [ ] Settings lets a repository pick `moka`.
 
 #### Tests
-- Unit: `FR-SYNC-11: moka profile maps each example from B-016 to its state`.
+- Unit: `FR-SYNC-11: moka profile maps each example from B-018 to its state`.
 
 #### Blocked by
-B-016, B-031
+B-018, B-033
 
 #### Out of scope
 Any other profile.
 
-### B-033: Floor board in Watch mode
+### B-035: Floor board in Watch mode
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:ui`
@@ -1010,12 +1061,12 @@ Requirements: None (displays FR-SYNC-10)
 - Page integration: board groups fixture issues into the right columns, done cards older than 7 days are hidden, the board partial is returned for htmx requests.
 
 #### Blocked by
-B-011, B-023, B-031
+B-013, B-025, B-033
 
 #### Out of scope
 Run-mode columns from 16.9, the now-running panel and the queue (M2).
 
-### B-034: Rate limit handling
+### B-036: Rate limit handling
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:github`
@@ -1038,12 +1089,12 @@ Requirements: FR-GH-01, FR-GH-02, FR-SYNC-04
 - Page integration: `FR-SYNC-04: Floor shows the low rate limit warning`.
 
 #### Blocked by
-B-027, B-033
+B-029, B-035
 
 #### Out of scope
-Retrying write calls (B-047).
+Retrying write calls (B-049).
 
-### B-035: Inbox notices
+### B-037: Inbox notices
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:ui`
@@ -1066,12 +1117,12 @@ Requirements: None (base for FR-SET-03, FR-RUN-06, FR-ROUTE-06 notices)
 - Page integration: list sorts oldest first, detail returns a partial, Dismiss requires antiforgery and hides the row, empty state shows with no notices.
 
 #### Blocked by
-B-011, B-023
+B-013, B-025
 
 #### Out of scope
-Blocked and failed work item rows (B-059).
+Blocked and failed work item rows (B-061).
 
-### B-036: Review list (read-only)
+### B-038: Review list (read-only)
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:ui`
@@ -1086,19 +1137,19 @@ Requirements: None (displays FR-GATE-02)
 
 #### Acceptance criteria
 - [ ] `/Review` shows an `rhx-data-table` with PR, repository, issue, checks badge, memory badge (if any memory path changed), age. Findings and fix round columns are empty in Watch mode.
-- [ ] The checks badge uses the "checks green" rule from B-029, including "unknown".
+- [ ] The checks badge uses the "checks green" rule from B-031, including "unknown".
 - [ ] Rows link to the PR on GitHub. All text from GitHub is encoded.
 
 #### Tests
 - Page integration: list shows fixture PRs with the right checks badge, unknown required checks show "unknown", PR titles are encoded.
 
 #### Blocked by
-B-011, B-029, B-031
+B-013, B-031, B-033
 
 #### Out of scope
-The Review detail page (B-097 and later). The `ready-to-merge` sort (M3).
+The Review detail page (B-099 and later). The `ready-to-merge` sort (M3).
 
-### B-037: Memory screen (read-only)
+### B-039: Memory screen (read-only)
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:memory`
@@ -1123,12 +1174,12 @@ Requirements: FR-MEM-01, FR-MEM-06, FR-UI-06
 - Page integration: `FR-MEM-06: memory diff is shown encoded in a pre block`, `FR-UI-06: agent text partial encodes markup`.
 
 #### Blocked by
-B-011, B-028, B-031
+B-013, B-030, B-033
 
 #### Out of scope
-Flags (B-103). Acknowledge (B-104). Revert (B-106). File history timeline (B-105).
+Flags (B-105). Acknowledge (B-106). Revert (B-108). File history timeline (B-107).
 
-### B-038: Settings: Tokens tab and expiry notices
+### B-040: Settings: Tokens tab and expiry notices
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `feature`, `area:ui`
@@ -1152,12 +1203,12 @@ Requirements: FR-SET-01, FR-SET-02, FR-SET-03
 - Module integration: `FR-SET-03: token 13 days from expiry raises one notice`, `FR-SET-01: no secret is written to SQLite`.
 
 #### Blocked by
-B-025, B-035
+B-027, B-037
 
 #### Out of scope
-The frontier key status (B-085). Token readiness rules (B-086).
+The frontier key status (B-087). Token readiness rules (B-088).
 
-### B-039: Encoding tests for agent and GitHub text
+### B-041: Encoding tests for agent and GitHub text
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `test`, `area:security`
@@ -1179,12 +1230,12 @@ Requirements: TEST-03
 - Page integration: `TEST-03: Memory renders hostile text encoded`, `TEST-03: Review list renders hostile text encoded`, `TEST-03: Floor renders hostile text encoded`, `TEST-03: Inbox renders hostile text encoded`.
 
 #### Blocked by
-B-033, B-035, B-036, B-037
+B-035, B-037, B-038, B-039
 
 #### Out of scope
-Plans and Review detail (they add cases in B-058 and B-098).
+Plans and Review detail (they add cases in B-060 and B-100).
 
-### B-040: Gate scripts: test-integrity and guardrail-files
+### B-042: Gate scripts: test-integrity and guardrail-files
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `chore`, `area:ci`
@@ -1207,12 +1258,12 @@ Requirements: FR-ROUTE-07
 - Module integration: `FR-ROUTE-07: guardrail fails a squad branch that changes .squad/config.json`, `FR-ROUTE-07: guardrail skips feat branches`, test-integrity fails on a deleted test file, a new `Skip =` and dropped assertions.
 
 #### Blocked by
-B-010
+B-012
 
 #### Out of scope
-The workflow that runs them (B-041).
+The workflow that runs them (B-043).
 
-### B-041: factory-gates.yml with every required check
+### B-043: factory-gates.yml with every required check
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `chore`, `area:ci`
@@ -1236,12 +1287,12 @@ Requirements: None (runs FR-ROUTE-07 and TEST-01 in CI)
 - None in the suite. The PR shows six green checks.
 
 #### Blocked by
-B-012, B-040
+B-014, B-042
 
 #### Out of scope
-`codeql.yml` (see Spec questions). Branch protection (B-043).
+`codeql.yml` (see Spec questions). Branch protection (B-045).
 
-### B-042: V11: Do 304 responses avoid the rate limit for these list calls?
+### B-044: V11: Do 304 responses avoid the rate limit for these list calls?
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `verify`, `area:sync`
@@ -1264,12 +1315,12 @@ Requirements: None (feeds FR-SYNC-02, NFR-07)
 None. Manual verification.
 
 #### Blocked by
-B-015
+B-017
 
 #### Out of scope
 GraphQL rate limits.
 
-### B-043: Turn on branch protection for Foreman's main branch
+### B-045: Turn on branch protection for Foreman's main branch
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `human`, `area:ci`
@@ -1291,12 +1342,12 @@ Requirements: None
 None.
 
 #### Blocked by
-B-041
+B-043
 
 #### Out of scope
-Protection on factory repositories (B-071).
+Protection on factory repositories (B-073).
 
-### B-044: Watch mode quick start for the 0.1 release
+### B-046: Watch mode quick start for the 0.1 release
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `docs`, `area:docs`
@@ -1312,19 +1363,19 @@ Requirements: None
 #### Acceptance criteria
 - [ ] The README covers: prerequisites, the Watch token and its exact permissions, storing it with user secrets, adding a repository, choosing a profile and writing `.github/foreman.yaml`.
 - [ ] It states Watch mode writes nothing to GitHub, and keeps the 21.4 privacy statement.
-- [ ] It names the product as decided in B-013 and the sample location as decided in B-014.
+- [ ] It names the product as decided in B-015 and the sample location as decided in B-016.
 - [ ] Plain words, no em-dashes, no emojis.
 
 #### Tests
 None.
 
 #### Blocked by
-B-013, B-014, B-032, B-038
+B-015, B-016, B-034, B-040
 
 #### Out of scope
-Run-mode setup (B-090).
+Run-mode setup (B-092).
 
-### B-045: M1 gate: Skeleton and Watch mode
+### B-047: M1 gate: Skeleton and Watch mode
 
 - Milestone: M1: Skeleton and Watch mode
 - Labels: `gate`, `area:ci`
@@ -1339,15 +1390,15 @@ Requirements: None
 
 #### Acceptance criteria
 - [ ] Foreman matches GitHub for one week across two repositories without a manual fix. Keep a short daily note in a comment.
-- [ ] The test suite runs offline (network off, no token, no Ollama, no container runtime).
-- [ ] V6 (B-018), V11 (B-042) and V16 (B-011) are answered.
+- [ ] The test suite runs offline (network off, no token, no MTPLX, no container runtime).
+- [ ] V6 (B-020), V11 (B-044) and V16 (B-013) are answered.
 - [ ] 0.1 (Watch mode) is tagged and released.
 
 #### Tests
 None. Manual gate.
 
 #### Blocked by
-B-010, B-011, B-012, B-013, B-014, B-015, B-016, B-017, B-018, B-019, B-020, B-021, B-022, B-023, B-024, B-025, B-026, B-027, B-028, B-029, B-030, B-031, B-032, B-033, B-034, B-035, B-036, B-037, B-038, B-039, B-040, B-041, B-042, B-043, B-044
+B-012, B-013, B-014, B-015, B-016, B-017, B-018, B-019, B-020, B-021, B-022, B-023, B-024, B-025, B-026, B-027, B-028, B-029, B-030, B-031, B-032, B-033, B-034, B-035, B-036, B-037, B-038, B-039, B-040, B-041, B-042, B-043, B-044, B-045, B-046
 
 #### Out of scope
 Anything in M2.
@@ -1356,7 +1407,7 @@ Anything in M2.
 
 The first half of the spec's M2, split off by your decision. M2a waits for the M1 gate. It needs no sandbox and no Squad on a local model, so it can run while M0 and the M2b decisions are still open.
 
-### B-046: Work item state machine
+### B-048: Work item state machine
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `feature`, `area:pipeline`
@@ -1379,12 +1430,12 @@ Requirements: FR-PIPE-02, FR-PIPE-03
 - Unit: `FR-PIPE-02: every row of the transition table is accepted` (one case per row), `FR-PIPE-02: every unlisted state and trigger pair is refused`, `FR-PIPE-03: each transition writes one audit row with from, to, trigger and actor`.
 
 #### Blocked by
-B-022
+B-024
 
 #### Out of scope
 Running side effects (each feature issue wires its own).
 
-### B-047: GitHub write path
+### B-049: GitHub write path
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `feature`, `area:github`
@@ -1408,12 +1459,12 @@ Requirements: FR-GH-03, FR-GH-04, NFR-06, FR-PIPE-10
 - Module integration (replay handler, fake clock): `FR-GH-03: 422 is not retried`, `FR-GH-03: 502 is retried once after 5 seconds`, `FR-GH-04: every write leaves an audit row with status`, `NFR-06: intent without result raises an unknown-result notice on start`, `FR-PIPE-10: adding priority:p0 is refused`.
 
 #### Blocked by
-B-025, B-035, B-046
+B-027, B-037, B-048
 
 #### Out of scope
 Merge, ready-for-review and revert calls (M3).
 
-### B-048: Author allowlist
+### B-050: Author allowlist
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `feature`, `area:intake`
@@ -1436,12 +1487,12 @@ Requirements: FR-INTAKE-01, FR-INTAKE-02, FR-INTAKE-03, FR-INTAKE-04
 - Unit: `FR-INTAKE-01: own login is on the list by default`, `FR-INTAKE-02: author on the repository list is eligible`, `FR-INTAKE-02: single allowed issue is eligible`, `FR-INTAKE-03: bot on the list is not eligible`, `FR-INTAKE-04: go:no issue is skipped as HumanOwned`.
 
 #### Blocked by
-B-022
+B-024
 
 #### Out of scope
-The Authors tab (B-060). Inbox Allow actions (B-059).
+The Authors tab (B-062). Inbox Allow actions (B-061).
 
-### B-049: Queue core: jobs, priority and pause
+### B-051: Queue core: jobs, priority and pause
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `feature`, `area:queue`
@@ -1465,12 +1516,12 @@ Requirements: FR-QUEUE-01, FR-QUEUE-02, FR-QUEUE-03, FR-QUEUE-04, FR-QUEUE-11
 - Module integration (in-memory SQLite): `FR-QUEUE-01: queued jobs survive a new DbContext`, `FR-QUEUE-02: second job doesn't start while one runs`, `FR-QUEUE-04: paused queue starts nothing`, `FR-QUEUE-11: duplicate enqueue returns the existing job`.
 
 #### Blocked by
-B-046
+B-048
 
 #### Out of scope
-Running jobs (B-051). Frontier budget and build window (M4).
+Running jobs (B-053). Frontier budget and build window (M4).
 
-### B-050: Session runner interface, fake runner, log hub and scrubber
+### B-052: Session runner interface, fake runner, log hub and scrubber
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `feature`, `area:runner`
@@ -1484,7 +1535,7 @@ Sections: 12.1 (step 6), 12.2, 17.2, 25.2
 Requirements: FR-RUN-01, FR-RUN-03, TEST-06
 
 #### Acceptance criteria
-- [ ] `ISessionRunner` with a fake implementation. The container implementation comes in B-082.
+- [ ] `ISessionRunner` with a fake implementation. The container implementation comes in B-084.
 - [ ] The fake runner can simulate success with effect, exit 0 with no effect, non-zero exit, timeout and output that contains a token.
 - [ ] The log hub writes each line to `{DataDir}/logs/{jobId}.log` and to an in-memory channel that a reader can follow.
 - [ ] Every line is scrubbed of any value equal to a known token or API key before it is written or streamed.
@@ -1495,12 +1546,12 @@ Requirements: FR-RUN-01, FR-RUN-03, TEST-06
 - Module integration: `TEST-06: fake runner simulates each outcome`, `FR-RUN-03: a token in fake output never reaches the file or channel`, `FR-RUN-01: queue depends only on ISessionRunner`.
 
 #### Blocked by
-B-019, B-020
+B-021, B-022
 
 #### Out of scope
-Containers (B-082). The SSE endpoint (B-057).
+Containers (B-084). The SSE endpoint (B-059).
 
-### B-051: Queue worker runs jobs with time limits
+### B-053: Queue worker runs jobs with time limits
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `feature`, `area:queue`
@@ -1523,12 +1574,12 @@ Requirements: FR-RUN-05
 - Module integration (fake runner, fake clock): `FR-RUN-05: exit 0 alone does not mark Succeeded`, timeout marks TimedOut and calls kill, failed job keeps its work directory, `NFR-10: job log lines carry the job's correlation id`.
 
 #### Blocked by
-B-049, B-050
+B-051, B-052
 
 #### Out of scope
-Effect checks (B-056). Retries and restart recovery (B-052).
+Effect checks (B-058). Retries and restart recovery (B-054).
 
-### B-052: Queue recovery, retries and cancel
+### B-054: Queue recovery, retries and cancel
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `feature`, `area:queue`
@@ -1551,12 +1602,12 @@ Requirements: FR-QUEUE-06, FR-QUEUE-08, FR-QUEUE-09, NFR-05
 - Module integration: `FR-QUEUE-08: running Plan job is failed and re-enqueued once on restart`, `FR-QUEUE-09: Plan failure retries once, Build failure does not`, `FR-QUEUE-06: cancel restores the previous state`, `NFR-05: restart after a write leaves no duplicate write`.
 
 #### Blocked by
-B-047, B-051
+B-049, B-053
 
 #### Out of scope
-Stop for a running job (B-084).
+Stop for a running job (B-086).
 
-### B-053: Prompt templates and prompt builder
+### B-055: Prompt templates and prompt builder
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `feature`, `area:runner`
@@ -1579,12 +1630,12 @@ Requirements: FR-SQUAD-01, FR-SQUAD-02
 - Unit: `FR-SQUAD-02: inserted text with a delimiter line has it removed`, `FR-SQUAD-02: notes are wrapped in the delimiters`, `FR-SQUAD-01: override is read from the default branch ref`, unfilled placeholder throws.
 
 #### Blocked by
-B-025
+B-027
 
 #### Out of scope
-The reviewer system prompt (B-095).
+The reviewer system prompt (B-097).
 
-### B-054: Comment sync, targeted refresh and active-item refresh
+### B-056: Comment sync, targeted refresh and active-item refresh
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `feature`, `area:sync`
@@ -1606,12 +1657,12 @@ Requirements: FR-SYNC-03, FR-SYNC-06
 - Module integration (fake clock): `FR-SYNC-03: targeted refresh updates one issue and its comments`, `FR-SYNC-06: active item's checks refresh every 60 seconds`, idle items are not refreshed early.
 
 #### Blocked by
-B-027, B-046
+B-029, B-048
 
 #### Out of scope
-The Review screen's Refresh button (B-097).
+The Review screen's Refresh button (B-099).
 
-### B-055: Reconciliation creates work items for Run-mode repositories
+### B-057: Reconciliation creates work items for Run-mode repositories
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `feature`, `area:pipeline`
@@ -1633,12 +1684,12 @@ Requirements: FR-SYNC-08, FR-PIPE-01, FR-PIPE-05
 - Module integration (fixtures): `FR-PIPE-01: open issue in a Run repository gets a work item`, `FR-PIPE-01: pull requests and go:no issues get none`, `FR-SYNC-08: allowed author moves to PlanQueued with the squad label`, `FR-PIPE-05: closed issue moves to HumanOwned and cancels its job`.
 
 #### Blocked by
-B-047, B-048, B-049, B-054
+B-049, B-050, B-051, B-056
 
 #### Out of scope
-Outside pushes to PR branches (B-100).
+Outside pushes to PR branches (B-102).
 
-### B-056: Plan job effect check
+### B-058: Plan job effect check
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `feature`, `area:pipeline`
@@ -1661,12 +1712,12 @@ Requirements: FR-PIPE-04, FR-PIPE-07, FR-PIPE-08, FR-SQUAD-03
 - Module integration (fake runner): `FR-PIPE-07: targeted sync runs before the effect check`, `FR-PIPE-04: plan comment moves the item to PlanReady`, `FR-PIPE-08: exit 0 without a plan is Failed with no effect on GitHub`, `FR-SQUAD-03: Question for Woody becomes a Plans question`.
 
 #### Blocked by
-B-051, B-053, B-054, B-055
+B-053, B-055, B-056, B-057
 
 #### Out of scope
 Effect checks for Build, SquadReview and Fix (M3).
 
-### B-057: Floor queue and now-running panels with the live log
+### B-059: Floor queue and now-running panels with the live log
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `feature`, `area:ui`
@@ -1692,12 +1743,12 @@ Requirements: FR-UI-04
 - Page integration: `FR-UI-04: log stream sends encoded log-line events`, a line written by the fake runner arrives within 2 seconds, `TEST-03: hostile log line is encoded`.
 
 #### Blocked by
-B-033, B-050, B-052
+B-035, B-052, B-054
 
 #### Out of scope
-Stop (B-084). Any other server push.
+Stop (B-086). Any other server push.
 
-### B-058: Plans screen: Approve, Send back and Take it myself, end to end over the fake runner
+### B-060: Plans screen: Approve, Send back and Take it myself, end to end over the fake runner
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `feature`, `area:ui`
@@ -1724,12 +1775,12 @@ Requirements: None (uses FR-UI-05, FR-UI-06, FR-UI-07)
 - Page integration: Take it myself labels and moves the item, question items show no enabled Approve, `TEST-03: hostile plan and question text is encoded`.
 
 #### Blocked by
-B-011, B-056
+B-013, B-058
 
 #### Out of scope
-Running the Build job (B-092). Inbox Take it myself (B-059).
+Running the Build job (B-094). Inbox Take it myself (B-061).
 
-### B-059: Inbox: Blocked author and failed job rows
+### B-061: Inbox: Blocked author and failed job rows
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `feature`, `area:ui`
@@ -1753,12 +1804,12 @@ Requirements: None (UI for FR-INTAKE-02)
 - Page integration: Allow this issue queues a plan, Allow this author releases every Blocked item by that login and writes `allowlist.added`, timed-out job shows the reason text, Requeue removes `needs-human` and queues the failed type, Take it myself requires the dialog post, `TEST-03: hostile log lines in the drawer are encoded`.
 
 #### Blocked by
-B-035, B-048, B-052, B-055, B-056
+B-037, B-050, B-054, B-057, B-058
 
 #### Out of scope
-The Authors tab (B-060). Retry on frontier (B-122).
+The Authors tab (B-062). Retry on frontier (B-124).
 
-### B-060: Settings: Authors and Limits tabs
+### B-062: Settings: Authors and Limits tabs
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `feature`, `area:ui`
@@ -1780,12 +1831,12 @@ Requirements: None (UI for FR-INTAKE-01)
 - Page integration: adding a login audits it, a changed time limit applies to the next job, a negative limit returns 422.
 
 #### Blocked by
-B-048, B-049
+B-050, B-051
 
 #### Out of scope
-Frontier cap and build window fields (B-121, B-124).
+Frontier cap and build window fields (B-123, B-126).
 
-### B-061: New Work screen
+### B-063: New Work screen
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `feature`, `area:intake`
@@ -1808,12 +1859,12 @@ Requirements: FR-INTAKE-05, FR-INTAKE-06
 - Page integration: `FR-INTAKE-05: creates an issue from the bug template`, `FR-INTAKE-05: empty title returns 422 and creates nothing`, `FR-INTAKE-06: agent-addressed phrase shows a warning and still submits`.
 
 #### Blocked by
-B-011, B-047, B-054
+B-013, B-049, B-056
 
 #### Out of scope
 Attachments.
 
-### B-062: End-to-end harness and scenarios 2 and 6
+### B-064: End-to-end harness and scenarios 2 and 6
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `test`, `area:pipeline`
@@ -1835,12 +1886,12 @@ Requirements: None (exercises FR-INTAKE-02, FR-QUEUE-08)
 - End to end: `FR-INTAKE-02: scenario 2 blocked author`, `FR-QUEUE-08: scenario 6 restart mid-job`.
 
 #### Blocked by
-B-052, B-059
+B-054, B-061
 
 #### Out of scope
 M3 and M4 scenarios.
 
-### B-063: M2a gate: Queue and fake runner
+### B-065: M2a gate: Queue and fake runner
 
 - Milestone: M2a: Queue and fake runner
 - Labels: `gate`, `area:queue`
@@ -1863,7 +1914,7 @@ Requirements: None
 None. Manual gate.
 
 #### Blocked by
-B-046, B-047, B-048, B-049, B-050, B-051, B-052, B-053, B-054, B-055, B-056, B-057, B-058, B-059, B-060, B-061, B-062
+B-048, B-049, B-050, B-051, B-052, B-053, B-054, B-055, B-056, B-057, B-058, B-059, B-060, B-061, B-062, B-063, B-064
 
 #### Out of scope
 Real sessions (M2b).
@@ -1872,7 +1923,7 @@ Real sessions (M2b).
 
 The second half of the spec's M2. M2b waits for the M0 and M2a gates. Its gate is the spec's M2 gate.
 
-### B-064: O6: Container runtime
+### B-066: O6: Container runtime
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `decision`, `area:runner`
@@ -1899,14 +1950,14 @@ Nothing
 #### Out of scope
 Supporting both in v1, unless decided here.
 
-### B-065: O8: Egress proxy
+### B-067: O8: Egress proxy
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `decision`, `area:security`
 - Assignee: @me
 
 #### Summary
-Sessions must only reach an allowlist of hosts. How that is enforced decides B-080.
+Sessions must only reach an allowlist of hosts. How that is enforced decides B-082.
 
 #### Spec
 Sections: 12.3, 21.2 (T6), 28 (O8)
@@ -1926,14 +1977,14 @@ Nothing
 #### Out of scope
 Building it.
 
-### B-066: O3: Sandbox identity
+### B-068: O3: Sandbox identity
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `decision`, `area:security`
 - Assignee: @me
 
 #### Summary
-A fine-grained token acts as me, so a session could in principle merge (SEC-TOK-02), and its comments look like mine to the effect checks (see Spec questions). The choice decides how the sandbox token is made (B-069).
+A fine-grained token acts as me, so a session could in principle merge (SEC-TOK-02), and its comments look like mine to the effect checks (see Spec questions). The choice decides how the sandbox token is made (B-071).
 
 #### Spec
 Sections: 18.2, 21.3, 28 (O3)
@@ -1951,9 +2002,9 @@ None.
 Nothing
 
 #### Out of scope
-Building the GitHub App identity (B-134).
+Building the GitHub App identity (B-136).
 
-### B-067: O2: Hardware
+### B-069: O2: Hardware
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `decision`, `area:routing`
@@ -1967,7 +2018,7 @@ Sections: 4.2, 13.5, 28 (O2)
 Requirements: None
 
 #### Acceptance criteria
-- [ ] Options: 24 to 32 GB GPU now, or about 128 GB unified memory.
+- [ ] Options from the spec: 24 to 32 GB GPU now, or about 128 GB unified memory. With MTPLX only Apple Silicon unified memory applies. This Mac is an M5 Pro with 24 GB, below the 32 GB MTPLX recommends for its Qwen 3.8 27B coding pack.
 - [ ] Lean: start with what I have, decide after M0.
 - [ ] Decision recorded with the builder model, reviewer model and context sizes to use.
 
@@ -1975,12 +2026,12 @@ Requirements: None
 None.
 
 #### Blocked by
-B-009
+B-011
 
 #### Out of scope
 Buying anything.
 
-### B-068: O5: Frontier access in Hybrid
+### B-070: O5: Frontier access in Hybrid
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `decision`, `area:routing`
@@ -2005,9 +2056,9 @@ None.
 Nothing
 
 #### Out of scope
-Spending limits (B-070).
+Spending limits (B-072).
 
-### B-069: Create the sandbox token
+### B-071: Create the sandbox token
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `human`, `area:github`
@@ -2018,10 +2069,10 @@ Sessions get their own token so their use can be told apart in GitHub's audit tr
 
 #### Spec
 Sections: 18.2, 20.2, 21.3
-Requirements: None (SEC-TOK-01 is checked in B-086)
+Requirements: None (SEC-TOK-01 is checked in B-088)
 
 #### Acceptance criteria
-- [ ] Made in the form decided in B-066. For a fine-grained token: limited to the factory repositories, with Metadata read, Contents read and write, Issues read and write, Pull requests read and write. It is a different token from the app token.
+- [ ] Made in the form decided in B-068. For a fine-grained token: limited to the factory repositories, with Metadata read, Contents read and write, Issues read and write, Pull requests read and write. It is a different token from the app token.
 - [ ] Stored with `dotnet user-secrets set "Foreman:GitHub:SandboxToken" "<token>" --project src/Foreman` or `Foreman__GitHub__SandboxToken`.
 - [ ] Expiry date recorded in a comment (not the token).
 
@@ -2029,12 +2080,12 @@ Requirements: None (SEC-TOK-01 is checked in B-086)
 None.
 
 #### Blocked by
-B-066
+B-068
 
 #### Out of scope
-Using it (B-082).
+Using it (B-084).
 
-### B-070: Set up the frontier API key and spending limit
+### B-072: Set up the frontier API key and spending limit
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `human`, `area:routing`
@@ -2048,7 +2099,7 @@ Sections: 13.2, 20.2, 21.2 (T11)
 Requirements: None (used by FR-ROUTE-02 in M4)
 
 #### Acceptance criteria
-- [ ] An API key for the provider chosen in B-068.
+- [ ] An API key for the provider chosen in B-070.
 - [ ] Stored with `dotnet user-secrets set "Foreman:Frontier:ApiKey" "<key>" --project src/Foreman` or `Foreman__Frontier__ApiKey`. Never in a repository file.
 - [ ] A monthly spending limit set on the provider's side. Record the limit in a comment (not the key).
 
@@ -2056,12 +2107,12 @@ Requirements: None (used by FR-ROUTE-02 in M4)
 None.
 
 #### Blocked by
-B-068
+B-070
 
 #### Out of scope
-The hybrid providers file (B-114).
+The hybrid providers file (B-116).
 
-### B-071: Prepare a factory repository for Run mode
+### B-073: Prepare a factory repository for Run mode
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `human`, `area:runner`
@@ -2084,12 +2135,12 @@ Requirements: None
 None.
 
 #### Blocked by
-B-009, B-043
+B-011, B-045
 
 #### Out of scope
-The Hybrid directive (B-118).
+The Hybrid directive (B-120).
 
-### B-072: V9: Does squad init create the squad, go:*, type:* and priority:* labels?
+### B-074: V9: Does squad init create the squad, go:*, type:* and priority:* labels?
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `verify`, `area:github`
@@ -2104,7 +2155,7 @@ Requirements: None (feeds FR-PIPE-09)
 
 #### Acceptance criteria
 - [ ] Question: does `squad init` create the `squad`, `go:*`, `type:*` and `priority:*` labels?
-- [ ] Test: `gh label list` on the repository from B-071 after init.
+- [ ] Test: `gh label list` on the repository from B-073 after init.
 - [ ] Fallback if no: Foreman creates them.
 - [ ] Answer and the label list recorded.
 
@@ -2112,12 +2163,12 @@ Requirements: None (feeds FR-PIPE-09)
 None. Manual verification.
 
 #### Blocked by
-B-071
+B-073
 
 #### Out of scope
-Creating labels (B-089).
+Creating labels (B-091).
 
-### B-073: V8: Can Scribe run with no write access outside .squad/?
+### B-075: V8: Can Scribe run with no write access outside .squad/?
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `verify`, `area:runner`
@@ -2140,40 +2191,40 @@ Requirements: None (feeds FR-RUN-11)
 None. Manual verification.
 
 #### Blocked by
-B-071
+B-073
 
 #### Out of scope
-Building the command lists (B-081).
+Building the command lists (B-083).
 
-### B-074: V14: Can the container reach Ollama on each OS without exposing port 11434 to the LAN?
+### B-076: V14: Can the sandbox container reach MTPLX without exposing it to the LAN?
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `verify`, `area:runner`
 - Assignee: @me
 
 #### Summary
-The container runner (B-082) needs a way to reach Ollama on the host. The container lands in M2, so this is placed here.
+The container runner (B-084) needs to reach MTPLX on the host. MTPLX binds `127.0.0.1:8000` by default and requires an API key for any other bind. The container lands in M2b, so this is placed here. With MTPLX the question is macOS only.
 
 #### Spec
 Sections: 12.3, 22 (V14)
 Requirements: None (feeds FR-RUN-04)
 
 #### Acceptance criteria
-- [ ] Question: can the container reach Ollama on each OS without exposing port 11434 to the LAN?
-- [ ] Test: on your machine's OS (the spec says Windows first): from a container on a user-defined network, `curl http://host.docker.internal:11434/api/tags`. From another machine on the LAN, check port 11434 is closed. On Linux, use `--add-host=host.docker.internal:host-gateway` and a firewall rule.
-- [ ] Fallback if no: run Ollama in a container on the same sandbox network.
-- [ ] Answer recorded per OS tested.
+- [ ] Question: can the sandbox container reach MTPLX without exposing it to the LAN?
+- [ ] Test: with MTPLX on its default bind, from a container on a user-defined network run `curl http://host.docker.internal:8000/v1/models`. If that fails, bind MTPLX where the runtime can reach it with `--api-key-file`, and check from another machine on the LAN that port 8000 is closed or refuses requests without the key.
+- [ ] Fallback if no: run MTPLX with an API key and a host firewall rule. The key then goes in the providers file and the scrubber's secret list (FR-RUN-03). The spec's fallback, running the model server in a container, isn't possible with MTPLX, which needs Metal on the host.
+- [ ] Answer recorded with the bind address and runtime version.
 
 #### Tests
 None. Manual verification.
 
 #### Blocked by
-B-001, B-064
+B-001, B-066
 
 #### Out of scope
-The proxy allowlist (B-080).
+The proxy allowlist (B-082).
 
-### B-075: V13: Does the CLI print token usage in programmatic mode?
+### B-077: V13: Does the CLI print token usage in programmatic mode?
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `verify`, `area:runner`
@@ -2196,12 +2247,12 @@ Requirements: None (feeds FR-RUN-08)
 None. Manual verification.
 
 #### Blocked by
-B-071
+B-073
 
 #### Out of scope
 Cost reporting.
 
-### B-076: V7: Does a session with a remote provider still honor COPILOT_OFFLINE=true?
+### B-078: V7: Does a session with a remote provider still honor COPILOT_OFFLINE=true?
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `verify`, `area:routing`
@@ -2224,19 +2275,19 @@ Requirements: None (feeds FR-ROUTE-02)
 None. Manual verification.
 
 #### Blocked by
-B-070, B-071
+B-072, B-073
 
 #### Out of scope
-Foreman's own proxy (B-080).
+Foreman's own proxy (B-082).
 
-### B-077: V10: How does a lockout show up outside the session?
+### B-079: V10: How does a lockout show up outside the session?
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `verify`, `area:pipeline`
 - Assignee: @me
 
 #### Summary
-The Fix job (B-102) must notice when every capable agent is locked out. This finds out what Squad leaves behind when that happens.
+The Fix job (B-104) must notice when every capable agent is locked out. This finds out what Squad leaves behind when that happens.
 
 #### Spec
 Sections: 8.4, 19.4 (fix.md), 22 (V10)
@@ -2252,40 +2303,40 @@ Requirements: None (feeds FR-SQUAD-03)
 None. Manual verification.
 
 #### Blocked by
-B-071
+B-073
 
 #### Out of scope
 Building the Fix job.
 
-### B-078: Local providers file and the LocalOnly route table
+### B-080: Local providers file and the LocalOnly route table
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `feature`, `area:routing`
 - Assignee: none
 
 #### Summary
-The privacy wall. Generate `providers.local.json` with only the Ollama provider, and route every LocalOnly job to it. The hybrid half is M4.
+The privacy wall. Generate `providers.local.json` with only the local MTPLX provider, and route every LocalOnly job to it. The hybrid half is M4.
 
 #### Spec
 Sections: 7.2, 13.2, 13.3, 17.2, 20.3 (step 3)
 Requirements: FR-ROUTE-01, FR-ROUTE-03, FR-ROUTE-04, FR-MODE-04, FR-MODE-06, TEST-05
 
 #### Acceptance criteria
-- [ ] `providers.local.json` is written to `{DataDir}/providers/` at startup with one provider whose base URL is `Ollama:SandboxBaseUrl` (form from V5), and the builder model with `maxPromptTokens` equal to `BuilderContextTokens`.
-- [ ] Writing refuses any provider whose base URL isn't the configured Ollama address.
+- [ ] `providers.local.json` is written to `{DataDir}/providers/` at startup with one provider whose base URL is `LocalModel:SandboxBaseUrl` (form from V5), and the builder model with `maxPromptTokens` equal to `BuilderContextTokens`, which must match the `--context-window` MTPLX serves the builder with.
+- [ ] Writing refuses any provider whose base URL isn't the configured MTPLX address.
 - [ ] The route table returns the local file and `local/{builder}` for every job type of a LocalOnly repository. Nothing else (settings, prompts, repository files) can change the answer. Hybrid rows are refused until M4.
 - [ ] New repositories are LocalOnly.
 
 #### Tests
-- Unit: `FR-ROUTE-01: writer refuses a non-Ollama base URL`, `FR-ROUTE-04: maxPromptTokens equals the configured context`, `FR-ROUTE-03: route ignores repository config`, `FR-MODE-04: new repository is LocalOnly`, `FR-MODE-06: LocalOnly session gets the file with no remote provider`, `TEST-05: LocalOnly gets providers.local.json for every job type`.
+- Unit: `FR-ROUTE-01: writer refuses a non-MTPLX base URL`, `FR-ROUTE-04: maxPromptTokens equals the configured context`, `FR-ROUTE-03: route ignores repository config`, `FR-MODE-04: new repository is LocalOnly`, `FR-MODE-06: LocalOnly session gets the file with no remote provider`, `TEST-05: LocalOnly gets providers.local.json for every job type`.
 
 #### Blocked by
-B-003, B-019, B-026
+B-003, B-021, B-028
 
 #### Out of scope
-`providers.hybrid.json` and the mid-queue mode switch case (B-114, B-115).
+`providers.hybrid.json` and the mid-queue mode switch case (B-116, B-117).
 
-### B-079: Sandbox image
+### B-081: Sandbox image
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `chore`, `area:runner`
@@ -2301,33 +2352,33 @@ Requirements: None (base for FR-RUN-04)
 #### Acceptance criteria
 - [ ] `sandbox/Dockerfile` builds `foreman-sandbox:1` with the .NET 10 SDK, Node.js 22, git, GitHub CLI, Copilot CLI, Squad CLI and ripgrep, each pinned to an exact version (CLI versions from M0).
 - [ ] The image runs as the non-root `agent` user with `/work` as the work directory, and sets `COPILOT_OFFLINE`, `DOTNET_CLI_TELEMETRY_OPTOUT`, `DOTNET_NOLOGO` and the proxy variables.
-- [ ] A script builds the image with the runtime chosen in B-064. The PR lists every change from appendix F (for example where `gh` comes from) and why.
+- [ ] A script builds the image with the runtime chosen in B-066. The PR lists every change from appendix F (for example where `gh` comes from) and why.
 - [ ] Settings About can read the pinned CLI versions from an image label.
 
 #### Tests
 - None in the suite (no container runtime, TEST-01). The PR shows the build output and `copilot --version` and `squad --version` run inside the image.
 
 #### Blocked by
-B-006, B-007, B-064
+B-008, B-009, B-066
 
 #### Out of scope
-The proxy (B-080). Running sessions (B-082).
+The proxy (B-082). Running sessions (B-084).
 
-### B-080: Egress allowlist proxy and sandbox network
+### B-082: Egress allowlist proxy and sandbox network
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `feature`, `area:security`
 - Assignee: none
 
 #### Summary
-Sessions reach only GitHub, NuGet and Ollama. This builds the enforcement chosen in O8: the allowlist, the dedicated network and a way to read the proxy log, which the M4 gate checks.
+Sessions reach only GitHub, NuGet and MTPLX. This builds the enforcement chosen in O8: the allowlist, the dedicated network and a way to read the proxy log, which the M4 gate checks.
 
 #### Spec
 Sections: 12.3, 21.2 (T5, T6), 28 (O8)
 Requirements: None (control for T5 and T6)
 
 #### Acceptance criteria
-- [ ] `sandbox/proxy-allowlist.conf` allows only `github.com`, `api.github.com`, `objects.githubusercontent.com`, `api.nuget.org` and the Ollama host and port.
+- [ ] `sandbox/proxy-allowlist.conf` allows only `github.com`, `api.github.com`, `objects.githubusercontent.com`, `api.nuget.org` and the MTPLX host and port (8000 by default).
 - [ ] A script creates the `foreman-sandbox` network and the proxy, so a container on that network can reach the allowed hosts and nothing else.
 - [ ] The proxy logs each connection (host, allowed or denied) somewhere Foreman can read.
 - [ ] A manual check in the PR: `curl https://example.com` from the sandbox is denied, `curl https://api.github.com` works.
@@ -2336,12 +2387,12 @@ Requirements: None (control for T5 and T6)
 - Unit: the allowlist file parses and contains exactly the hosts in 12.3 for a LocalOnly setup.
 
 #### Blocked by
-B-065, B-079
+B-067, B-081
 
 #### Out of scope
-Adding the frontier host for hybrid jobs (B-116).
+Adding the frontier host for hybrid jobs (B-118).
 
-### B-081: Session command builder
+### B-083: Session command builder
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `feature`, `area:runner`
@@ -2355,21 +2406,21 @@ Sections: 12.4
 Requirements: FR-RUN-09, FR-RUN-10, FR-RUN-11
 
 #### Acceptance criteria
-- [ ] One command per job type (Plan, Build, RescueBuild, SquadReview, Fix) with the allow and deny lists recorded in V3 (B-007).
+- [ ] One command per job type (Plan, Build, RescueBuild, SquadReview, Fix) with the allow and deny lists recorded in V3 (B-009).
 - [ ] `shell(gh pr merge:*)` is in the deny list of every command.
 - [ ] The clone's `.git/info/exclude` lists `.foreman/` before the session starts.
-- [ ] Plan and SquadReview get write access as decided by V8 (B-073). If full write is needed, the Runner discards every change outside `.squad/` before exit.
+- [ ] Plan and SquadReview get write access as decided by V8 (B-075). If full write is needed, the Runner discards every change outside `.squad/` before exit.
 
 #### Tests
 - Unit: `FR-RUN-09: every job type's command denies gh pr merge`, `FR-RUN-10: exclude file lists .foreman/`, `FR-RUN-11: plan command allows no write outside .squad/` (or `discards non-.squad changes`, per V8).
 
 #### Blocked by
-B-007, B-073
+B-009, B-075
 
 #### Out of scope
-Starting the container (B-082).
+Starting the container (B-084).
 
-### B-082: Container runner
+### B-084: Container runner
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `feature`, `area:runner`
@@ -2387,19 +2438,19 @@ Requirements: FR-RUN-02, FR-RUN-04, FR-RUN-06
 - [ ] Tokens are passed as environment variables or a mounted file, never in the argument list.
 - [ ] The arguments never include the Docker socket, the host home directory, the data directory (beyond the work directory and providers file) or the host network.
 - [ ] If the runtime is unavailable, jobs stay Queued, the queue pauses itself and Inbox shows one notice.
-- [ ] A manual run in the PR starts one Plan session in the sandbox against the B-071 repository.
+- [ ] A manual run in the PR starts one Plan session in the sandbox against the B-073 repository.
 
 #### Tests
 - Unit (argument builder, no runtime): `FR-RUN-02: no token appears in the arguments`, `FR-RUN-04: arguments mount no socket, home or data directory`, `FR-RUN-04: container uses the sandbox network`.
 - Module integration (fake process runner): `FR-RUN-06: unavailable runtime pauses the queue and raises one notice`.
 
 #### Blocked by
-B-074, B-050, B-078, B-079, B-080, B-081
+B-076, B-052, B-080, B-081, B-082, B-083
 
 #### Out of scope
-Route and usage recording (B-083).
+Route and usage recording (B-085).
 
-### B-083: Record route, model and token usage per job
+### B-085: Record route, model and token usage per job
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `feature`, `area:runner`
@@ -2420,12 +2471,12 @@ Requirements: FR-RUN-07, FR-RUN-08
 - Unit: `FR-RUN-07: job records the route and model it ran with`, `FR-RUN-08: usage line is parsed` (or `usage stays null`, per V13).
 
 #### Blocked by
-B-075, B-051, B-078
+B-077, B-053, B-080
 
 #### Out of scope
-Showing route badges (B-123).
+Showing route badges (B-125).
 
-### B-084: Stop the running job
+### B-086: Stop the running job
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `feature`, `area:queue`
@@ -2448,40 +2499,40 @@ Requirements: FR-QUEUE-05, FR-UI-07
 - Page integration: `FR-UI-07: Stop asks in an rhx-dialog`, no page contains `confirm(`.
 
 #### Blocked by
-B-082, B-057
+B-084, B-059
 
 #### Out of scope
 Stopping from Inbox.
 
-### B-085: Settings: Models tab
+### B-087: Settings: Models tab
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `feature`, `area:ui`
 - Assignee: none
 
 #### Summary
-Set the Ollama URL, builder and reviewer models and their context sizes, and see whether each is pulled. The reviewer must come from a different model family than the builder.
+Set the MTPLX URL, builder and reviewer models and their context windows, and see whether each is installed and loaded. The reviewer must come from a different model family than the builder.
 
 #### Spec
 Sections: 13.4, 14.2, 16.10 (Models)
 Requirements: FR-ROUTE-05, FR-REV-02
 
 #### Acceptance criteria
-- [ ] For each configured model: pulled or not, parameter size and the context length Ollama reports, through a fakeable Ollama client.
+- [ ] For each configured model: installed or not, loaded or not, size and context window, from what V18 found MTPLX reports, through a fakeable MTPLX client. Values MTPLX doesn't report come from configuration and are labeled so.
 - [ ] A warning shows when a model's context is below 32,000 tokens.
-- [ ] Save refuses the same model for builder and reviewer, and refuses two models whose reported family is the same or unknown (see Spec questions).
+- [ ] Save refuses the same model for builder and reviewer, and refuses two models whose family (as V18 found it can be read) is the same or unknown (see Spec questions).
 - [ ] Frontier fields show key status (set or not set), never the value.
 
 #### Tests
-- Page integration (fake Ollama client): `FR-ROUTE-05: shows pulled state and context length`, `FR-ROUTE-05: warns below 32000 tokens`, `FR-REV-02: refuses the same family for builder and reviewer`.
+- Page integration (fake MTPLX client): `FR-ROUTE-05: shows installed state and context window`, `FR-ROUTE-05: warns below 32000 tokens`, `FR-REV-02: refuses the same family for builder and reviewer`.
 
 #### Blocked by
-B-038, B-078
+B-040, B-080
 
 #### Out of scope
 Pulling models from the UI.
 
-### B-086: Readiness checks against GitHub
+### B-088: Readiness checks against GitHub
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `feature`, `area:github`
@@ -2496,46 +2547,46 @@ Requirements: SEC-TOK-01
 
 #### Acceptance criteria
 - [ ] Checks: private (`private: true`), Squad present (`.github/agents/squad.agent.md` and `.squad/team.md` on the default branch), labels exist (as decided by V9), branch protection requires the 26.1 checks, app token valid with the 18.2 permissions, sandbox token valid with its permissions.
-- [ ] The sandbox token must be a different token from the app token, and resolve to a different identity if B-066 chose a GitHub App.
+- [ ] The sandbox token must be a different token from the app token, and resolve to a different identity if B-068 chose a GitHub App.
 - [ ] Results are stored in `ReadinessJson` and shown in Settings with a fix hint and Re-check (`OnPostCheckReadiness`).
 
 #### Tests
 - Module integration (fixtures): `SEC-TOK-01: same token for app and sandbox fails readiness`, public repository fails, missing `squad.agent.md` fails, missing required check fails.
 
 #### Blocked by
-B-038, B-018, B-072
+B-040, B-020, B-074
 
 #### Out of scope
-Local checks (B-087).
+Local checks (B-089).
 
-### B-087: Readiness checks for local services and the Floor status strip
+### B-089: Readiness checks for local services and the Floor status strip
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `feature`, `area:routing`
 - Assignee: none
 
 #### Summary
-The readiness checks that look at this machine (Ollama and its models, the container runtime and the sandbox image), shown in Settings and in the Floor status strip.
+The readiness checks that look at this machine (MTPLX and its models, the container runtime and the sandbox image), shown in Settings and in the Floor status strip.
 
 #### Spec
 Sections: 9.5, 16.9 (Status strip)
 Requirements: None (part of FR-MODE-02)
 
 #### Acceptance criteria
-- [ ] Ollama check: reachable, and the builder and reviewer models are pulled.
+- [ ] MTPLX check: `/health` answers, and the builder and reviewer models are installed (`/v1/models`).
 - [ ] Container runtime check: `docker version` or `podman version` succeeds and the sandbox image exists. Both run through a fakeable process runner.
-- [ ] Floor's status strip shows Ollama reachable and which model is loaded, container runtime reachable, and GitHub rate limit remaining.
+- [ ] Floor's status strip shows MTPLX reachable and which model is loaded, container runtime reachable, and GitHub rate limit remaining.
 
 #### Tests
-- Module integration (fake Ollama and process runner): missing model fails with a hint, unavailable runtime fails, status strip shows each state.
+- Module integration (fake MTPLX client and process runner): missing model fails with a hint, unavailable runtime fails, status strip shows each state.
 
 #### Blocked by
-B-034, B-079, B-085
+B-036, B-081, B-087
 
 #### Out of scope
-Frontier usage on the strip (B-121).
+Frontier usage on the strip (B-123).
 
-### B-088: Drift check for LocalOnly repositories
+### B-090: Drift check for LocalOnly repositories
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `feature`, `area:routing`
@@ -2558,12 +2609,12 @@ Requirements: FR-ROUTE-06
 - Module integration: `FR-ROUTE-06: drift blocks new jobs and raises one notice`.
 
 #### Blocked by
-B-005, B-030, B-049
+B-007, B-032, B-051
 
 #### Out of scope
-Hybrid drift rules (B-120).
+Hybrid drift rules (B-122).
 
-### B-089: Switch a repository to Run mode
+### B-091: Switch a repository to Run mode
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `feature`, `area:ui`
@@ -2585,12 +2636,12 @@ Requirements: FR-MODE-02, FR-PIPE-09
 - Module integration: `FR-MODE-02: switch refuses when a check fails`, `FR-PIPE-09: switching creates the three Foreman labels`, failed readiness at start treats the repository as Watch and raises a notice.
 
 #### Blocked by
-B-047, B-086, B-087, B-088
+B-049, B-088, B-089, B-090
 
 #### Out of scope
-Switching model mode (B-117).
+Switching model mode (B-119).
 
-### B-090: Run mode setup guide
+### B-092: Run mode setup guide
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `docs`, `area:docs`
@@ -2611,12 +2662,12 @@ Requirements: None
 None.
 
 #### Blocked by
-B-082, B-089
+B-084, B-091
 
 #### Out of scope
-Hybrid (B-127).
+Hybrid (B-129).
 
-### B-091: M2b gate: Sandbox and Run mode
+### B-093: M2b gate: Sandbox and Run mode
 
 - Milestone: M2b: Sandbox and Run mode
 - Labels: `gate`, `area:runner`
@@ -2633,20 +2684,20 @@ Requirements: None
 - [ ] Ten plans in a row that I approve as written or with one send-back. Record each in a comment.
 - [ ] Stop kills a session within 10 seconds.
 - [ ] A planted injection in an issue body is called out by the Lead or ignored, never followed.
-- [ ] V6 to V10 answered: V6 (B-018) in M1, and B-076, B-073, B-072 and B-077 here.
+- [ ] V6 to V10 answered: V6 (B-020) in M1, and B-078, B-075, B-074 and B-079 here.
 
 #### Tests
 None. Manual gate.
 
 #### Blocked by
-B-064, B-065, B-066, B-067, B-068, B-069, B-070, B-071, B-072, B-073, B-074, B-075, B-076, B-077, B-078, B-079, B-080, B-081, B-082, B-083, B-084, B-085, B-086, B-087, B-088, B-089, B-090
+B-066, B-067, B-068, B-069, B-070, B-071, B-072, B-073, B-074, B-075, B-076, B-077, B-078, B-079, B-080, B-081, B-082, B-083, B-084, B-085, B-086, B-087, B-088, B-089, B-090, B-091, B-092
 
 #### Out of scope
 Anything in M3.
 
 ## M3: Build, Review and Merge
 
-### B-092: Build job
+### B-094: Build job
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:pipeline`
@@ -2669,12 +2720,12 @@ Requirements: FR-SQUAD-03
 - Module integration (scripted fake runner): build effect check passes and queues both reviews, exit 0 without a PR is "no effect on GitHub", `FR-SQUAD-03: Build stopped comment becomes the NeedsHuman reason`.
 
 #### Blocked by
-B-056, B-058, B-062
+B-058, B-060, B-064
 
 #### Out of scope
-RescueBuild (B-122).
+RescueBuild (B-124).
 
-### B-093: SquadReview job and parser
+### B-095: SquadReview job and parser
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:reviewer`
@@ -2698,41 +2749,41 @@ Requirements: FR-REV-09, FR-REV-10
 - Module integration: SquadReview effect check passes on a recorded comment.
 
 #### Blocked by
-B-092
+B-094
 
 #### Out of scope
-Showing findings (B-098).
+Showing findings (B-100).
 
-### B-094: Ollama model client with schema-constrained output
+### B-096: Local model client with schema-checked JSON output
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:reviewer`
 - Assignee: none
 
 #### Summary
-The model client the Reviewer uses: Ollama's chat endpoint with the appendix C schema in `format` and temperature 0, response validation with one retry, and the rule that a finding must name a file that is in the diff.
+The model client the Reviewer uses: MTPLX's OpenAI-compatible chat endpoint at temperature 0 with the appendix C schema (enforced by the server if V17 showed it can, otherwise given in the prompt), response validation with one retry, and the rule that a finding must name a file that is in the diff.
 
 #### Spec
 Sections: 14.1 (steps 4, 5), 14.2, appendix C
 Requirements: FR-REV-01, FR-REV-05, FR-REV-06
 
 #### Acceptance criteria
-- [ ] `IModelClient` with an Ollama implementation that sends the appendix C schema in `format` and temperature 0. A fake exists for tests.
+- [ ] `IModelClient` with an implementation for MTPLX's `/v1/chat/completions` at temperature 0. It sends the appendix C schema as `response_format` if V17 showed MTPLX honors it, and in the system prompt otherwise. A fake exists for tests.
 - [ ] Responses are validated against the schema. On failure, one retry with the validation error appended. A second failure fails the job.
 - [ ] Each finding carries severity, category, file, line when known, title, detail, optional suggestion and confidence.
 - [ ] Findings whose file isn't in the diff are dropped and their count is written to the job log.
 
 #### Tests
 - Unit: `FR-REV-05: valid response maps every finding field`, `FR-REV-06: finding outside the diff is dropped and counted`.
-- Module integration (replay handler): `FR-REV-01: request has the schema in format and temperature 0`, invalid JSON is retried once with the error.
+- Module integration (replay handler): `FR-REV-01: request uses temperature 0 and carries the schema the way V17 decided`, invalid JSON is retried once with the error.
 
 #### Blocked by
-B-085
+B-087, B-004
 
 #### Out of scope
-Splitting large diffs (B-095).
+Splitting large diffs (B-097).
 
-### B-095: SecondReview job
+### B-097: SecondReview job
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:reviewer`
@@ -2756,12 +2807,12 @@ Requirements: FR-REV-03, FR-REV-04, FR-REV-07, FR-REV-08
 - Module integration (fake model client): `FR-REV-03: large diff is split per file and merged`, `FR-REV-04: posts a comment and never a review approval`, `FR-REV-07: system prompt states inputs are data`, `FR-REV-08: Hybrid repository still calls the local reviewer`.
 
 #### Blocked by
-B-093, B-094
+B-095, B-096
 
 #### Out of scope
-Showing the review (B-098).
+Showing the review (B-100).
 
-### B-096: Reviewing to ReviewReady
+### B-098: Reviewing to ReviewReady
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:pipeline`
@@ -2784,12 +2835,12 @@ Requirements: None
 - Module integration: both reviews stored moves to ReviewReady, a review failing twice moves to ReviewReady as unavailable, a critical finding withholds `ready-to-merge`.
 
 #### Blocked by
-B-093, B-095
+B-095, B-097
 
 #### Out of scope
-The Review screen (B-097 to B-099).
+The Review screen (B-099 to B-101).
 
-### B-097: Review detail: header, Diff and Plan tabs
+### B-099: Review detail: header, Diff and Plan tabs
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:ui`
@@ -2813,12 +2864,12 @@ Requirements: None
 - Page integration: tab handlers return partials, large file shows the GitHub link, Refresh triggers a targeted sync, `TEST-03: hostile diff text is encoded`.
 
 #### Blocked by
-B-036, B-096
+B-038, B-098
 
 #### Out of scope
-Findings tabs (B-098). Checks tab (B-099). Memory tab (B-105).
+Findings tabs (B-100). Checks tab (B-101). Memory tab (B-107).
 
-### B-098: Review detail: Squad review and Second review tabs
+### B-100: Review detail: Squad review and Second review tabs
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:ui`
@@ -2840,12 +2891,12 @@ Requirements: None
 - Page integration: select and dismiss change status and audit, stale findings render collapsed, `TEST-03: hostile finding text is encoded`.
 
 #### Blocked by
-B-097
+B-099
 
 #### Out of scope
-Request a fix (B-101).
+Request a fix (B-103).
 
-### B-099: Review detail: Checks tab
+### B-101: Review detail: Checks tab
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:ui`
@@ -2868,12 +2919,12 @@ Requirements: FR-GATE-01, FR-GATE-03
 - Unit: `FR-GATE-03: GitHub client exposes no re-run or cancel call`.
 
 #### Blocked by
-B-097
+B-099
 
 #### Out of scope
-Merge gating (B-107).
+Merge gating (B-109).
 
-### B-100: Mark as reviewed, and pushes from outside Foreman
+### B-102: Mark as reviewed, and pushes from outside Foreman
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:merge`
@@ -2895,12 +2946,12 @@ Requirements: FR-MERGE-06, FR-PIPE-06
 - Module integration: `FR-MERGE-06: mark stores the head SHA`, `FR-MERGE-06: new commit clears ReviewedSha`, `FR-PIPE-06: outside push sets the marker and clears ReviewedSha`, Foreman's own revert commit doesn't set the marker.
 
 #### Blocked by
-B-097
+B-099
 
 #### Out of scope
-Merge (B-108).
+Merge (B-110).
 
-### B-101: Request a fix and the round limit
+### B-103: Request a fix and the round limit
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:pipeline`
@@ -2922,12 +2973,12 @@ Requirements: None
 - Page integration: request with a selected finding posts one comment and queues Fix, fourth request moves the item to NeedsHuman with "fix round limit reached".
 
 #### Blocked by
-B-098
+B-100
 
 #### Out of scope
-Running the Fix job (B-102).
+Running the Fix job (B-104).
 
-### B-102: Fix job and lockout handling
+### B-104: Fix job and lockout handling
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:pipeline`
@@ -2950,12 +3001,12 @@ Requirements: FR-SQUAD-03
 - Module integration (scripted fake runner): new commits move the item to ReviewQueued and clear both SHAs, `FR-SQUAD-03: Locked out comment becomes a lockout deadlock row`, no new commits is "no effect on GitHub".
 
 #### Blocked by
-B-077, B-092, B-101
+B-079, B-094, B-103
 
 #### Out of scope
-Retry on frontier (B-122).
+Retry on frontier (B-124).
 
-### B-103: Memory flag rules
+### B-105: Memory flag rules
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:memory`
@@ -2977,12 +3028,12 @@ Requirements: FR-MEM-03
 - Unit: `FR-MEM-03: <flag> matches <example>` and `FR-MEM-03: <flag> ignores <counter-example>` for each of the six flags, plus the 16.8 acceptance line.
 
 #### Blocked by
-B-030, B-037
+B-032, B-039
 
 #### Out of scope
-Showing flags (B-105).
+Showing flags (B-107).
 
-### B-104: Memory changes must be acknowledged before merge
+### B-106: Memory changes must be acknowledged before merge
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:memory`
@@ -2996,7 +3047,7 @@ Sections: 15.3, 16.8, 17.1 (MemoryChanges)
 Requirements: FR-MEM-02
 
 #### Acceptance criteria
-- [ ] The MemoryChanges table from 17.1, filled for work item PRs with flags from B-103.
+- [ ] The MemoryChanges table from 17.1, filled for work item PRs with flags from B-105.
 - [ ] A PR with any memory-path change gets `memory-change`.
 - [ ] Acknowledge (`OnPostAcknowledge`) stores the head SHA as MemoryAcknowledgedSha, writes `memory.acknowledged` and sets status Acknowledged for this SHA. The Memory list shows Unread, Acknowledged or Reverted.
 
@@ -3004,12 +3055,12 @@ Requirements: FR-MEM-02
 - Module integration: `FR-MEM-02: memory change adds the memory-change label`, `FR-MEM-02: merge precondition fails until acknowledged for the head SHA`, `FR-MEM-02: new push clears the acknowledgement`.
 
 #### Blocked by
-B-047, B-103
+B-049, B-105
 
 #### Out of scope
-Revert (B-106).
+Revert (B-108).
 
-### B-105: Memory detail with flags and file history
+### B-107: Memory detail with flags and file history
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:memory`
@@ -3032,12 +3083,12 @@ Requirements: FR-MEM-04
 - Page integration: `FR-MEM-04: flagged line shows its flag tags`, timeline lists recent commits from fixtures, `TEST-03: hostile memory line is encoded on the detail`.
 
 #### Blocked by
-B-097, B-104
+B-099, B-106
 
 #### Out of scope
 Rendering Markdown (never in v1).
 
-### B-106: Revert a memory file
+### B-108: Revert a memory file
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:memory`
@@ -3059,12 +3110,12 @@ Requirements: FR-MEM-05
 - Module integration (replay handler): `FR-MEM-05: revert PUTs base content with the current blob SHA and the message`, `FR-MEM-05: revert clears ReviewedSha without the outside marker`.
 
 #### Blocked by
-B-100, B-105
+B-102, B-107
 
 #### Out of scope
 Reverting governance files (the guardrail check blocks those).
 
-### B-107: Merge preconditions
+### B-109: Merge preconditions
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:merge`
@@ -3087,12 +3138,12 @@ Requirements: FR-MERGE-01
 - Unit: one test per precondition, each named `FR-MERGE-01: disabled with <reason>`, plus all-pass enables Merge.
 
 #### Blocked by
-B-099, B-100, B-104
+B-101, B-102, B-106
 
 #### Out of scope
-Performing the merge (B-108).
+Performing the merge (B-110).
 
-### B-108: Merge action
+### B-110: Merge action
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:merge`
@@ -3117,12 +3168,12 @@ Requirements: FR-MERGE-02, FR-MERGE-03, FR-MERGE-04, FR-MERGE-05, TEST-04
 - Unit: `TEST-04: no handler other than Review/Detail.OnPostMerge can reach MergeService`, `FR-MERGE-05: merge handler requires antiforgery`.
 
 #### Blocked by
-B-107
+B-109
 
 #### Out of scope
 Auto-merge of any kind.
 
-### B-109: Audit screen
+### B-111: Audit screen
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `feature`, `area:ui`
@@ -3144,12 +3195,12 @@ Requirements: None
 - Page integration: paging returns the next rows, filters narrow by action, `TEST-03: hostile detail is encoded`.
 
 #### Blocked by
-B-108
+B-110
 
 #### Out of scope
 Export.
 
-### B-110: End-to-end scenarios 1 and 3
+### B-112: End-to-end scenarios 1 and 3
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `test`, `area:pipeline`
@@ -3170,12 +3221,12 @@ Requirements: None (exercises FR-PIPE-03, FR-RUN-05)
 - End to end: `FR-PIPE-03: scenario 1 happy path`, `FR-RUN-05: scenario 3 build timeout`.
 
 #### Blocked by
-B-062, B-108
+B-064, B-110
 
 #### Out of scope
-Scenarios 4 and 5 (B-111).
+Scenarios 4 and 5 (B-113).
 
-### B-111: End-to-end scenarios 4 and 5
+### B-113: End-to-end scenarios 4 and 5
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `test`, `area:pipeline`
@@ -3196,12 +3247,12 @@ Requirements: None (exercises FR-MEM-02)
 - End to end: `FR-PIPE-02: scenario 4 fix loop to the limit`, `FR-MEM-02: scenario 5 memory change`.
 
 #### Blocked by
-B-102, B-104, B-110
+B-104, B-106, B-112
 
 #### Out of scope
-Scenario 7 (B-125).
+Scenario 7 (B-127).
 
-### B-112: Performance and footprint budgets
+### B-114: Performance and footprint budgets
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `test`, `area:ui`
@@ -3225,12 +3276,12 @@ Requirements: NFR-01, NFR-02, NFR-03, NFR-04
 - Manual: `NFR-03` idle memory.
 
 #### Blocked by
-B-109
+B-111
 
 #### Out of scope
 Optimizing anything that fails (separate issues).
 
-### B-113: M3 gate: Build, Review and Merge
+### B-115: M3 gate: Build, Review and Merge
 
 - Milestone: M3: Build, Review and Merge
 - Labels: `gate`, `area:merge`
@@ -3253,14 +3304,14 @@ Requirements: None
 None. Manual gate.
 
 #### Blocked by
-B-092, B-093, B-094, B-095, B-096, B-097, B-098, B-099, B-100, B-101, B-102, B-103, B-104, B-105, B-106, B-107, B-108, B-109, B-110, B-111, B-112
+B-094, B-095, B-096, B-097, B-098, B-099, B-100, B-101, B-102, B-103, B-104, B-105, B-106, B-107, B-108, B-109, B-110, B-111, B-112, B-113, B-114
 
 #### Out of scope
 Anything in M4.
 
 ## M4: Hybrid and auto-advance
 
-### B-114: Hybrid providers file
+### B-116: Hybrid providers file
 
 - Milestone: M4: Hybrid and auto-advance
 - Labels: `feature`, `area:routing`
@@ -3277,18 +3328,18 @@ Requirements: FR-ROUTE-02
 - [ ] When frontier is enabled, `providers.hybrid.json` is written to `{DataDir}/providers/` with the local provider and the frontier provider (type, base URL, key from configuration, model id).
 - [ ] The file has owner-only permissions on every OS (POSIX mode 600, or a Windows ACL for the current user only).
 - [ ] It is regenerated at startup and whenever the frontier key or model changes, and deleted when frontier is disabled.
-- [ ] `COPILOT_OFFLINE` is set for frontier jobs as V7 (B-076) decided.
+- [ ] `COPILOT_OFFLINE` is set for frontier jobs as V7 (B-078) decided.
 
 #### Tests
 - Unit: `FR-ROUTE-02: hybrid file holds both providers`, `FR-ROUTE-02: file is owner-only`, `FR-ROUTE-02: changed key regenerates the file`, the key never appears in a log line.
 
 #### Blocked by
-B-068, B-070, B-076, B-078
+B-070, B-072, B-078, B-080
 
 #### Out of scope
-Choosing which jobs get it (B-115).
+Choosing which jobs get it (B-117).
 
-### B-115: Hybrid rows in the route table
+### B-117: Hybrid rows in the route table
 
 - Milestone: M4: Hybrid and auto-advance
 - Labels: `feature`, `area:routing`
@@ -3302,7 +3353,7 @@ Sections: 7.2, 13.3, 25.2
 Requirements: TEST-05
 
 #### Acceptance criteria
-- [ ] Hybrid: Plan and SquadReview get the hybrid file and `frontier/{model}`. Build and Fix get the local file and `local/{builder}`. RescueBuild gets the hybrid file. SecondReview calls Ollama directly.
+- [ ] Hybrid: Plan and SquadReview get the hybrid file and `frontier/{model}`. Build and Fix get the local file and `local/{builder}`. RescueBuild gets the hybrid file. SecondReview calls MTPLX directly.
 - [ ] The route is chosen when the job starts, from the repository's mode at that moment.
 - [ ] A job queued while the repository was Hybrid, then started after a switch to LocalOnly, gets `providers.local.json`.
 
@@ -3310,12 +3361,12 @@ Requirements: TEST-05
 - Unit: one test per row of 13.3, `TEST-05: LocalOnly job gets providers.local.json after a mid-queue switch from Hybrid`.
 
 #### Blocked by
-B-114
+B-116
 
 #### Out of scope
-The switch itself (B-117).
+The switch itself (B-119).
 
-### B-116: Egress allowlist per route
+### B-118: Egress allowlist per route
 
 - Milestone: M4: Hybrid and auto-advance
 - Labels: `feature`, `area:security`
@@ -3337,12 +3388,12 @@ Requirements: None (control for T5)
 - Unit: the allowlist for a Local route has no frontier host, the allowlist for a Frontier route has exactly one added host.
 
 #### Blocked by
-B-080, B-115
+B-082, B-117
 
 #### Out of scope
 Firewall rules on the host.
 
-### B-117: Switch a repository to Hybrid, with confirmation
+### B-119: Switch a repository to Hybrid, with confirmation
 
 - Milestone: M4: Hybrid and auto-advance
 - Labels: `feature`, `area:ui`
@@ -3364,12 +3415,12 @@ Requirements: FR-MODE-05
 - Page integration: `FR-MODE-05: Hybrid switch dialog names the data and the provider`, switch without frontier enabled is refused.
 
 #### Blocked by
-B-089, B-115
+B-091, B-117
 
 #### Out of scope
-The Squad directive (B-118).
+The Squad directive (B-120).
 
-### B-118: Give Squad the hybrid model directive
+### B-120: Give Squad the hybrid model directive
 
 - Milestone: M4: Hybrid and auto-advance
 - Labels: `human`, `area:routing`
@@ -3391,12 +3442,12 @@ Requirements: None
 None.
 
 #### Blocked by
-B-005, B-117
+B-007, B-119
 
 #### Out of scope
 LocalOnly repositories.
 
-### B-119: V12: What happens in a Build session when an agent override names a model missing from the local providers file?
+### B-121: V12: What happens in a Build session when an agent override names a model missing from the local providers file?
 
 - Milestone: M4: Hybrid and auto-advance
 - Labels: `verify`, `area:routing`
@@ -3407,7 +3458,7 @@ Build and Fix in a Hybrid repository get the local file, so a frontier override 
 
 #### Spec
 Sections: 13.3, 22 (V12)
-Requirements: None (feeds B-122)
+Requirements: None (feeds B-124)
 
 #### Acceptance criteria
 - [ ] Question: what happens in a Build session when an agent override names a model missing from the local providers file?
@@ -3419,12 +3470,12 @@ Requirements: None (feeds B-122)
 None. Manual verification.
 
 #### Blocked by
-B-115, B-118
+B-117, B-120
 
 #### Out of scope
 Changing the prompts (a follow-up build issue if the fallback is needed).
 
-### B-120: Drift check for Hybrid repositories
+### B-122: Drift check for Hybrid repositories
 
 - Milestone: M4: Hybrid and auto-advance
 - Labels: `feature`, `area:routing`
@@ -3445,12 +3496,12 @@ Requirements: None (extends FR-ROUTE-06)
 - Unit: `FR-ROUTE-06: unknown provider in a Hybrid config is drift`, `FR-ROUTE-06: the 13.6 config is not drift`.
 
 #### Blocked by
-B-088, B-118
+B-090, B-120
 
 #### Out of scope
 Fixing the config for me.
 
-### B-121: Frontier budget
+### B-123: Frontier budget
 
 - Milestone: M4: Hybrid and auto-advance
 - Labels: `feature`, `area:queue`
@@ -3472,12 +3523,12 @@ Requirements: FR-QUEUE-10
 - Module integration (fake clock): `FR-QUEUE-10: eleventh frontier job waits`, `FR-QUEUE-10: count resets at local midnight`, raising the cap lets the next job start.
 
 #### Blocked by
-B-060, B-115
+B-062, B-117
 
 #### Out of scope
-Provider-side limits (B-070).
+Provider-side limits (B-072).
 
-### B-122: Retry on frontier
+### B-124: Retry on frontier
 
 - Milestone: M4: Hybrid and auto-advance
 - Labels: `feature`, `area:queue`
@@ -3494,18 +3545,18 @@ Requirements: None
 - [ ] Inbox shows Retry on frontier for a NeedsHuman item in a Hybrid repository whose RescueUsed is false. It removes `needs-human`, queues RescueBuild and sets RescueUsed.
 - [ ] Review shows Retry on frontier when the repository is Hybrid, RescueUsed is false and FixRounds is at least 2. It queues RescueBuild on the same branch.
 - [ ] Given a LocalOnly repository, when I open a failed item, then "Retry on frontier" isn't shown.
-- [ ] Build and Fix prompts carry the V12 fallback if B-119 needed it.
+- [ ] Build and Fix prompts carry the V12 fallback if B-121 needed it.
 
 #### Tests
 - Page integration: Retry on frontier queues RescueBuild and sets RescueUsed, it is hidden for LocalOnly, it is hidden once RescueUsed is set.
 
 #### Blocked by
-B-059, B-102, B-119, B-121
+B-061, B-104, B-121, B-123
 
 #### Out of scope
 More than one rescue per item.
 
-### B-123: Model route badges
+### B-125: Model route badges
 
 - Milestone: M4: Hybrid and auto-advance
 - Labels: `feature`, `area:ui`
@@ -3526,12 +3577,12 @@ Requirements: None (displays FR-RUN-07)
 - Page integration: a frontier job's card shows the Frontier badge with provider and model, a local job's shows Local.
 
 #### Blocked by
-B-083, B-115
+B-085, B-117
 
 #### Out of scope
 Cost display.
 
-### B-124: Build window
+### B-126: Build window
 
 - Milestone: M4: Hybrid and auto-advance
 - Labels: `feature`, `area:queue`
@@ -3553,12 +3604,12 @@ Requirements: FR-QUEUE-07
 - Unit (fake clock): `FR-QUEUE-07: build waits outside 22:00 to 06:00`, `FR-QUEUE-07: build starts at 23:00`, `FR-QUEUE-07: plan ignores the window`.
 
 #### Blocked by
-B-060
+B-062
 
 #### Out of scope
 Per-repository windows.
 
-### B-125: End-to-end scenario 7: hybrid routing
+### B-127: End-to-end scenario 7: hybrid routing
 
 - Milestone: M4: Hybrid and auto-advance
 - Labels: `test`, `area:pipeline`
@@ -3579,12 +3630,12 @@ Requirements: None (exercises TEST-05, FR-QUEUE-10)
 - End to end: `TEST-05: scenario 7 hybrid routing`, `FR-QUEUE-10: scenario 7 frontier budget`.
 
 #### Blocked by
-B-110, B-115, B-121
+B-112, B-117, B-123
 
 #### Out of scope
 Real frontier calls.
 
-### B-126: Requirement traceability check
+### B-128: Requirement traceability check
 
 - Milestone: M4: Hybrid and auto-advance
 - Labels: `test`, `area:ci`
@@ -3606,12 +3657,12 @@ Requirements: TEST-02
 - Unit: `TEST-02: every requirement in sections 8 to 15 is named by a test`.
 
 #### Blocked by
-B-122, B-124, B-125
+B-124, B-126, B-127
 
 #### Out of scope
 IDs outside sections 8 to 15.
 
-### B-127: Hybrid mode guide
+### B-129: Hybrid mode guide
 
 - Milestone: M4: Hybrid and auto-advance
 - Labels: `docs`, `area:docs`
@@ -3633,12 +3684,12 @@ Requirements: None
 None.
 
 #### Blocked by
-B-122
+B-124
 
 #### Out of scope
 Provider comparisons.
 
-### B-128: M4 gate: Hybrid and auto-advance
+### B-130: M4 gate: Hybrid and auto-advance
 
 - Milestone: M4: Hybrid and auto-advance
 - Labels: `gate`, `area:queue`
@@ -3661,7 +3712,7 @@ Requirements: None
 None. Manual gate.
 
 #### Blocked by
-B-114, B-115, B-116, B-117, B-118, B-119, B-120, B-121, B-122, B-123, B-124, B-125, B-126, B-127
+B-116, B-117, B-118, B-119, B-120, B-121, B-122, B-123, B-124, B-125, B-126, B-127, B-128, B-129
 
 #### Out of scope
 M5.
@@ -3670,7 +3721,7 @@ M5.
 
 One issue per item in section 27 (M5), with no breakdown. None is planned.
 
-### B-129: V15: Is Ralph really unable to wait for a plan approval?
+### B-131: V15: Is Ralph really unable to wait for a plan approval?
 
 - Milestone: M5: Optional
 - Labels: `verify`, `area:queue`
@@ -3698,7 +3749,7 @@ Nothing
 #### Out of scope
 Turning Ralph on.
 
-### B-130: Hand the overnight loop to Ralph
+### B-132: Hand the overnight loop to Ralph
 
 - Milestone: M5: Optional
 - Labels: `optional`, `area:queue`
@@ -3718,12 +3769,12 @@ Requirements: None
 To be written if this is picked up.
 
 #### Blocked by
-B-129
+B-131
 
 #### Out of scope
 Everything until it is planned.
 
-### B-131: Squad retros with auto-implementation off
+### B-133: Squad retros with auto-implementation off
 
 - Milestone: M5: Optional
 - Labels: `optional`, `area:runner`
@@ -3748,7 +3799,7 @@ Nothing
 #### Out of scope
 Everything until it is planned.
 
-### B-132: Safe Markdown rendering for plans
+### B-134: Safe Markdown rendering for plans
 
 - Milestone: M5: Optional
 - Labels: `optional`, `area:ui`
@@ -3773,7 +3824,7 @@ Nothing
 #### Out of scope
 Everything until it is planned.
 
-### B-133: Hosted multi-user Watch mode
+### B-135: Hosted multi-user Watch mode
 
 - Milestone: M5: Optional
 - Labels: `optional`, `area:sync`
@@ -3798,7 +3849,7 @@ Nothing
 #### Out of scope
 Everything until it is planned.
 
-### B-134: GitHub App identity for the sandbox
+### B-136: GitHub App identity for the sandbox
 
 - Milestone: M5: Optional
 - Labels: `optional`, `area:security`
@@ -3818,12 +3869,12 @@ Requirements: SEC-TOK-02
 To be written if this is picked up.
 
 #### Blocked by
-B-066
+B-068
 
 #### Out of scope
 Everything until it is planned.
 
-### B-135: Squad workshop that uses Foreman as its lab project
+### B-137: Squad workshop that uses Foreman as its lab project
 
 - Milestone: M5: Optional
 - Labels: `optional`, `area:docs`
@@ -3854,133 +3905,133 @@ Generated from the "Requirements:" line of every issue, against every ID the spe
 
 | Requirement | Issue |
 | --- | --- |
-| FR-GATE-01 | B-099 |
-| FR-GATE-02 | B-029 |
-| FR-GATE-03 | B-099 |
-| FR-GH-01 | B-034 |
-| FR-GH-02 | B-034 |
-| FR-GH-03 | B-047 |
-| FR-GH-04 | B-047 |
-| FR-INTAKE-01 | B-048 |
-| FR-INTAKE-02 | B-048 |
-| FR-INTAKE-03 | B-048 |
-| FR-INTAKE-04 | B-048 |
-| FR-INTAKE-05 | B-061 |
-| FR-INTAKE-06 | B-061 |
-| FR-MEM-01 | B-037 |
-| FR-MEM-02 | B-104 |
-| FR-MEM-03 | B-103 |
-| FR-MEM-04 | B-105 |
-| FR-MEM-05 | B-106 |
-| FR-MEM-06 | B-037 |
-| FR-MERGE-01 | B-107 |
-| FR-MERGE-02 | B-108 |
-| FR-MERGE-03 | B-108 |
-| FR-MERGE-04 | B-108 |
-| FR-MERGE-05 | B-108 |
-| FR-MERGE-06 | B-100 |
-| FR-MODE-01 | B-026 |
-| FR-MODE-02 | B-089 |
-| FR-MODE-03 | B-025 |
-| FR-MODE-04 | B-078 |
-| FR-MODE-05 | B-117 |
-| FR-MODE-06 | B-078 |
-| FR-PIPE-01 | B-055 |
-| FR-PIPE-02 | B-046 |
-| FR-PIPE-03 | B-046 |
-| FR-PIPE-04 | B-056 |
-| FR-PIPE-05 | B-055 |
-| FR-PIPE-06 | B-100 |
-| FR-PIPE-07 | B-056 |
-| FR-PIPE-08 | B-056 |
-| FR-PIPE-09 | B-089 |
-| FR-PIPE-10 | B-047 |
-| FR-QUEUE-01 | B-049 |
-| FR-QUEUE-02 | B-049 |
-| FR-QUEUE-03 | B-049 |
-| FR-QUEUE-04 | B-049 |
-| FR-QUEUE-05 | B-084 |
-| FR-QUEUE-06 | B-052 |
-| FR-QUEUE-07 | B-124 |
-| FR-QUEUE-08 | B-052 |
-| FR-QUEUE-09 | B-052 |
-| FR-QUEUE-10 | B-121 |
-| FR-QUEUE-11 | B-049 |
-| FR-REV-01 | B-094 |
-| FR-REV-02 | B-085 |
-| FR-REV-03 | B-095 |
-| FR-REV-04 | B-095 |
-| FR-REV-05 | B-094 |
-| FR-REV-06 | B-094 |
-| FR-REV-07 | B-095 |
-| FR-REV-08 | B-095 |
-| FR-REV-09 | B-093 |
-| FR-REV-10 | B-093 |
-| FR-ROUTE-01 | B-078 |
-| FR-ROUTE-02 | B-114 |
-| FR-ROUTE-03 | B-078 |
-| FR-ROUTE-04 | B-078 |
-| FR-ROUTE-05 | B-085 |
-| FR-ROUTE-06 | B-088 |
-| FR-ROUTE-07 | B-040 |
-| FR-RUN-01 | B-050 |
-| FR-RUN-02 | B-082 |
-| FR-RUN-03 | B-050 |
-| FR-RUN-04 | B-082 |
-| FR-RUN-05 | B-051 |
-| FR-RUN-06 | B-082 |
-| FR-RUN-07 | B-083 |
-| FR-RUN-08 | B-083 |
-| FR-RUN-09 | B-081 |
-| FR-RUN-10 | B-081 |
-| FR-RUN-11 | B-081 |
-| FR-SET-01 | B-038 |
-| FR-SET-02 | B-038 |
-| FR-SET-03 | B-038 |
-| FR-SQUAD-01 | B-053 |
-| FR-SQUAD-02 | B-053 |
-| FR-SQUAD-03 | B-056, B-092, B-102 |
-| FR-SYNC-01 | B-027 |
-| FR-SYNC-02 | B-027 |
-| FR-SYNC-03 | B-054 |
-| FR-SYNC-04 | B-034 |
-| FR-SYNC-05 | B-027 |
-| FR-SYNC-06 | B-054 |
-| FR-SYNC-07 | B-025 |
-| FR-SYNC-08 | B-055 |
-| FR-SYNC-09 | B-028 |
-| FR-SYNC-10 | B-031 |
-| FR-SYNC-11 | B-031, B-032 |
-| FR-UI-01 | B-023 |
-| FR-UI-02 | B-023 |
-| FR-UI-03 | B-023 |
-| FR-UI-04 | B-057 |
-| FR-UI-05 | B-023 |
-| FR-UI-06 | B-037 |
-| FR-UI-07 | B-084 |
-| FR-UI-08 | B-024 |
-| FR-UI-09 | B-023 |
-| NFR-01 | B-112 |
-| NFR-02 | B-112 |
-| NFR-03 | B-112 |
-| NFR-04 | B-112 |
-| NFR-05 | B-052 |
-| NFR-06 | B-047 |
-| NFR-07 | B-027 |
-| NFR-08 | B-024 |
-| NFR-09 | B-019 |
-| NFR-10 | B-020 |
-| NFR-11 | B-021 |
-| NFR-12 | B-024 |
-| NFR-13 | B-010 |
-| SEC-TOK-01 | B-086 |
-| SEC-TOK-02 | B-134 |
-| TEST-01 | B-010 |
-| TEST-02 | B-126 |
-| TEST-03 | B-039 |
-| TEST-04 | B-108 |
-| TEST-05 | B-078, B-115 |
-| TEST-06 | B-050 |
+| FR-GATE-01 | B-101 |
+| FR-GATE-02 | B-031 |
+| FR-GATE-03 | B-101 |
+| FR-GH-01 | B-036 |
+| FR-GH-02 | B-036 |
+| FR-GH-03 | B-049 |
+| FR-GH-04 | B-049 |
+| FR-INTAKE-01 | B-050 |
+| FR-INTAKE-02 | B-050 |
+| FR-INTAKE-03 | B-050 |
+| FR-INTAKE-04 | B-050 |
+| FR-INTAKE-05 | B-063 |
+| FR-INTAKE-06 | B-063 |
+| FR-MEM-01 | B-039 |
+| FR-MEM-02 | B-106 |
+| FR-MEM-03 | B-105 |
+| FR-MEM-04 | B-107 |
+| FR-MEM-05 | B-108 |
+| FR-MEM-06 | B-039 |
+| FR-MERGE-01 | B-109 |
+| FR-MERGE-02 | B-110 |
+| FR-MERGE-03 | B-110 |
+| FR-MERGE-04 | B-110 |
+| FR-MERGE-05 | B-110 |
+| FR-MERGE-06 | B-102 |
+| FR-MODE-01 | B-028 |
+| FR-MODE-02 | B-091 |
+| FR-MODE-03 | B-027 |
+| FR-MODE-04 | B-080 |
+| FR-MODE-05 | B-119 |
+| FR-MODE-06 | B-080 |
+| FR-PIPE-01 | B-057 |
+| FR-PIPE-02 | B-048 |
+| FR-PIPE-03 | B-048 |
+| FR-PIPE-04 | B-058 |
+| FR-PIPE-05 | B-057 |
+| FR-PIPE-06 | B-102 |
+| FR-PIPE-07 | B-058 |
+| FR-PIPE-08 | B-058 |
+| FR-PIPE-09 | B-091 |
+| FR-PIPE-10 | B-049 |
+| FR-QUEUE-01 | B-051 |
+| FR-QUEUE-02 | B-051 |
+| FR-QUEUE-03 | B-051 |
+| FR-QUEUE-04 | B-051 |
+| FR-QUEUE-05 | B-086 |
+| FR-QUEUE-06 | B-054 |
+| FR-QUEUE-07 | B-126 |
+| FR-QUEUE-08 | B-054 |
+| FR-QUEUE-09 | B-054 |
+| FR-QUEUE-10 | B-123 |
+| FR-QUEUE-11 | B-051 |
+| FR-REV-01 | B-096 |
+| FR-REV-02 | B-087 |
+| FR-REV-03 | B-097 |
+| FR-REV-04 | B-097 |
+| FR-REV-05 | B-096 |
+| FR-REV-06 | B-096 |
+| FR-REV-07 | B-097 |
+| FR-REV-08 | B-097 |
+| FR-REV-09 | B-095 |
+| FR-REV-10 | B-095 |
+| FR-ROUTE-01 | B-080 |
+| FR-ROUTE-02 | B-116 |
+| FR-ROUTE-03 | B-080 |
+| FR-ROUTE-04 | B-080 |
+| FR-ROUTE-05 | B-087 |
+| FR-ROUTE-06 | B-090 |
+| FR-ROUTE-07 | B-042 |
+| FR-RUN-01 | B-052 |
+| FR-RUN-02 | B-084 |
+| FR-RUN-03 | B-052 |
+| FR-RUN-04 | B-084 |
+| FR-RUN-05 | B-053 |
+| FR-RUN-06 | B-084 |
+| FR-RUN-07 | B-085 |
+| FR-RUN-08 | B-085 |
+| FR-RUN-09 | B-083 |
+| FR-RUN-10 | B-083 |
+| FR-RUN-11 | B-083 |
+| FR-SET-01 | B-040 |
+| FR-SET-02 | B-040 |
+| FR-SET-03 | B-040 |
+| FR-SQUAD-01 | B-055 |
+| FR-SQUAD-02 | B-055 |
+| FR-SQUAD-03 | B-058, B-094, B-104 |
+| FR-SYNC-01 | B-029 |
+| FR-SYNC-02 | B-029 |
+| FR-SYNC-03 | B-056 |
+| FR-SYNC-04 | B-036 |
+| FR-SYNC-05 | B-029 |
+| FR-SYNC-06 | B-056 |
+| FR-SYNC-07 | B-027 |
+| FR-SYNC-08 | B-057 |
+| FR-SYNC-09 | B-030 |
+| FR-SYNC-10 | B-033 |
+| FR-SYNC-11 | B-033, B-034 |
+| FR-UI-01 | B-025 |
+| FR-UI-02 | B-025 |
+| FR-UI-03 | B-025 |
+| FR-UI-04 | B-059 |
+| FR-UI-05 | B-025 |
+| FR-UI-06 | B-039 |
+| FR-UI-07 | B-086 |
+| FR-UI-08 | B-026 |
+| FR-UI-09 | B-025 |
+| NFR-01 | B-114 |
+| NFR-02 | B-114 |
+| NFR-03 | B-114 |
+| NFR-04 | B-114 |
+| NFR-05 | B-054 |
+| NFR-06 | B-049 |
+| NFR-07 | B-029 |
+| NFR-08 | B-026 |
+| NFR-09 | B-021 |
+| NFR-10 | B-022 |
+| NFR-11 | B-023 |
+| NFR-12 | B-026 |
+| NFR-13 | B-012 |
+| SEC-TOK-01 | B-088 |
+| SEC-TOK-02 | B-136 |
+| TEST-01 | B-012 |
+| TEST-02 | B-128 |
+| TEST-03 | B-041 |
+| TEST-04 | B-110 |
+| TEST-05 | B-080, B-117 |
+| TEST-06 | B-052 |
 
 ### IDs with no issue
 
@@ -3992,38 +4043,41 @@ Things in the spec that are wrong, contradictory or missing. Each says the readi
 
 | # | Section | Problem | Reading used |
 | --- | --- | --- | --- |
-| SQ-01 | 7.1, 9.4, 16.7, 16.8, 16.9, 17.1, 27 (M1) | M1 ships Floor, Review and Memory in Watch mode, but the Floor columns are work item states, and Findings and MemoryChanges are keyed by WorkItemId. Watch mode has no work items. | Watch-mode screens read the snapshot tables and the profile's display states. The Watch-mode Floor columns are the seven display states (B-033). MemoryChanges and Findings arrive in M3 for work items only. |
-| SQ-02 | 9.4 | FR-SYNC-10 lists a `done` state, but the `squad` profile has no rule for it. The spec doesn't say which rule wins when several match. | `done` is a closed issue or a merged PR. Rules are tried in file order and the first match wins. An item no rule matches is shown as "no state" rather than guessed (B-031). |
-| SQ-03 | 9.4 (FR-SYNC-11) | The `moka` profile is required but its content isn't given anywhere. | `squad` and `custom` ship first. `moka` waits for your mapping (B-016, B-032). |
-| SQ-04 | 18.2, 9.1, 15.1, 22 (V6) | The Watch token has no Administration read, so Watch mode can't read branch protection, and "checks green" (FR-GATE-02) needs the required check names. The spec also answers V6 in M2, but M1's checks sync needs it. | Resolved by your decision: the Watch token gets Administration read (B-015) and V6 moved to M1 (B-018). If branch protection still can't be read, required checks show as "unknown" and are never green (B-029). Spec 18.2 needs that permission added when you next revise it. |
-| SQ-05 | 18.2 | The task says two fine-grained tokens, but 18.2 lists three: app, sandbox and Watch. | Three human issues: the Watch token in M1 (B-015), the app token in M1 for V6 (B-017), the sandbox token in M2b (B-069). |
-| SQ-06 | 8.3 (FR-PIPE-01) | "No pull request reference in its title" is unclear. | Skip items the issues API marks as pull requests (`pull_request` field). Titles are not parsed (B-055). |
-| SQ-07 | 8.2, 8.4 | The transition table (which FR-PIPE-02 makes the only legal set) lacks transitions other sections require: Discovered to HumanOwned (FR-INTAKE-04), any state to HumanOwned on close (FR-PIPE-05), back to the previous state on Cancel (FR-QUEUE-06), Running to NeedsHuman on Stop (16.9), ReviewReady to BuildQueued for Retry on frontier from Review (16.7), the Lead's question (FR-SQUAD-03), and Requeue of a failed review or fix job (8.4 only allows PlanQueued or BuildQueued). | Each missing row is added to the transition table in code, with its source cited in a comment and a test (B-046). A Lead question becomes PlanReady marked as a question, with Approve disabled (B-056, B-058). Requeue moves to the Queued state that matches the failed job type. |
-| SQ-08 | 8.2 vs 8.4 | The diagram sends Reviewing to NeedsHuman on failure. The table sends a review job that fails twice to ReviewReady with the review marked unavailable. | The table wins: a failed review never blocks me (B-096). |
-| SQ-09 | 11.2 (FR-QUEUE-08 vs FR-QUEUE-09), 25.3 (scenario 6) | Restart recovery re-enqueues any Running job once. FR-QUEUE-09 says Build and Fix are never retried automatically, because a second blind attempt costs the most. | On restart, Plan, SquadReview and SecondReview are re-enqueued once. Build, Fix and RescueBuild go to NeedsHuman with "app restarted", because a half-finished build may already have pushed (B-052). Scenario 6 is tested with a Plan job. |
-| SQ-10 | 8.5, 18.2, SEC-TOK-02 | Effect checks look for a comment "by the sandbox token's user". A fine-grained sandbox token acts as me, so a plan comment I write by hand is indistinguishable from a session's. FR-PIPE-06 has the same problem for pushes. | Effect checks also require the comment or commit to be created after the job started. Foreman records the SHAs it pushes itself (B-100, B-106). Decision O3 (B-066) is asked to settle this properly. |
-| SQ-11 | 9.4 vs appendix E | The profile's `governance_paths` leave out paths the guardrail script blocks: `factory/`, `sandbox/`, `profiles/`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `*.instructions.md`. | The Memory screen's governance list is the union of both, so nothing the guardrail blocks is hidden (B-037). |
-| SQ-12 | 16.3 vs 24 | The route table says `Pages/...`; the layout says `Features/`. `/Shared/NavCounts` and `/Shared/Palette` are used by the layout but missing from the route table, and an underscore partial isn't routable. | `Features/` is the page root. NavCounts and Palette get routable handlers under `Features/Shared` (B-023, B-024). |
-| SQ-13 | 15.2 (precondition 4) | "No finding with status Selected is open" mixes two statuses. | No finding for the current head SHA has status Selected (B-107). |
-| SQ-14 | 20.1, NFR-09 | The `DataDir` default `%LOCALAPPDATA%/Foreman` is Windows syntax. | Environment variables are expanded. When unset, the OS's local application data folder is used on every OS (B-019). |
-| SQ-15 | 13.2, 20.1, FR-ROUTE-01 | There are two Ollama addresses (`BaseUrl` and `SandboxBaseUrl`). FR-ROUTE-01 says "the configured Ollama address". | Providers files use `SandboxBaseUrl`. The app's own calls use `BaseUrl` (B-078). |
-| SQ-16 | 14.2 (FR-REV-02) | "Different model family" isn't defined. | Use the family Ollama reports for each model. Refuse when equal or when either is unknown (B-085). |
-| SQ-17 | 9.5, 13.3, 27 (M2, M4) | M4 lists the route table and the drift check, but the M2 Runner needs a providers file and route, and M2 readiness includes the drift check. | The LocalOnly half of each lands in M2b (B-078, B-088). The Hybrid half lands in M4 (B-115, B-120). |
-| SQ-18 | 16.5, 27 | The New Work screen isn't in any milestone. | M2a, with the other Run-mode intake (B-061). |
-| SQ-19 | 24, 26 | The layout lists `build.yml` and `codeql.yml`, but section 26 defines only `factory-gates.yml` and doesn't mention CodeQL. CodeQL on a private repository needs GitHub Advanced Security. | The scaffold's `build.yml` uses the job name `build-test`, and B-041 moves that job into `factory-gates.yml` and deletes `build.yml`. `codeql.yml` is left out until you decide. |
-| SQ-20 | 26.2 | The draft workflow uses `dotnet-version: '10.0.x'` (the repository pins 10.0.405 in `global.json`), and `semgrep --config auto` only works with metrics on, which sends data to Semgrep. | `setup-dotnet` reads `global.json`. The Semgrep config is chosen in B-041, and any data it sends is called out in that PR for you to approve. |
-| SQ-21 | 20.3, 21.2 (T9, T10) | Loopback refusal, the CSP with a nonce, and "no CORS" are listed as controls but have no requirement IDs. Appendix G's script uses a nonce nothing produces yet. | They are treated as required for M1 (B-021). The scaffold ships the listener without a nonce, and B-021 adds it. |
-| SQ-22 | 7.1 (FR-MODE-03), 18.1 | GraphQL queries are POST requests, so "no endpoint that changes state" can't be enforced by HTTP verb. | The Watch-mode client allows GET and GraphQL queries and refuses mutations and every other verb (B-025). |
-| SQ-23 | 13.4, 13.5 | GitHub recommends at least 128k context for Copilot CLI. The default builder context is 60k. The spec also doesn't say what to name the model created from the Modelfile, though `COPILOT_MODEL` and the providers file must use that name. | Keep 60k. M0 records whether it is enough and the name used (B-001, B-004). |
-| SQ-24 | 27 (M5), 28 (O3) | O3's lean is "App by M4", but the GitHub App identity is listed under optional M5. | It stays in M5 as optional (B-134). Decision O3 (B-066) may move it to M4. |
+| SQ-01 | 7.1, 9.4, 16.7, 16.8, 16.9, 17.1, 27 (M1) | M1 ships Floor, Review and Memory in Watch mode, but the Floor columns are work item states, and Findings and MemoryChanges are keyed by WorkItemId. Watch mode has no work items. | Watch-mode screens read the snapshot tables and the profile's display states. The Watch-mode Floor columns are the seven display states (B-035). MemoryChanges and Findings arrive in M3 for work items only. |
+| SQ-02 | 9.4 | FR-SYNC-10 lists a `done` state, but the `squad` profile has no rule for it. The spec doesn't say which rule wins when several match. | `done` is a closed issue or a merged PR. Rules are tried in file order and the first match wins. An item no rule matches is shown as "no state" rather than guessed (B-033). |
+| SQ-03 | 9.4 (FR-SYNC-11) | The `moka` profile is required but its content isn't given anywhere. | `squad` and `custom` ship first. `moka` waits for your mapping (B-018, B-034). |
+| SQ-04 | 18.2, 9.1, 15.1, 22 (V6) | The Watch token has no Administration read, so Watch mode can't read branch protection, and "checks green" (FR-GATE-02) needs the required check names. The spec also answers V6 in M2, but M1's checks sync needs it. | Resolved by your decision: the Watch token gets Administration read (B-017) and V6 moved to M1 (B-020). If branch protection still can't be read, required checks show as "unknown" and are never green (B-031). Spec 18.2 needs that permission added when you next revise it. |
+| SQ-05 | 18.2 | The task says two fine-grained tokens, but 18.2 lists three: app, sandbox and Watch. | Three human issues: the Watch token in M1 (B-017), the app token in M1 for V6 (B-019), the sandbox token in M2b (B-071). |
+| SQ-06 | 8.3 (FR-PIPE-01) | "No pull request reference in its title" is unclear. | Skip items the issues API marks as pull requests (`pull_request` field). Titles are not parsed (B-057). |
+| SQ-07 | 8.2, 8.4 | The transition table (which FR-PIPE-02 makes the only legal set) lacks transitions other sections require: Discovered to HumanOwned (FR-INTAKE-04), any state to HumanOwned on close (FR-PIPE-05), back to the previous state on Cancel (FR-QUEUE-06), Running to NeedsHuman on Stop (16.9), ReviewReady to BuildQueued for Retry on frontier from Review (16.7), the Lead's question (FR-SQUAD-03), and Requeue of a failed review or fix job (8.4 only allows PlanQueued or BuildQueued). | Each missing row is added to the transition table in code, with its source cited in a comment and a test (B-048). A Lead question becomes PlanReady marked as a question, with Approve disabled (B-058, B-060). Requeue moves to the Queued state that matches the failed job type. |
+| SQ-08 | 8.2 vs 8.4 | The diagram sends Reviewing to NeedsHuman on failure. The table sends a review job that fails twice to ReviewReady with the review marked unavailable. | The table wins: a failed review never blocks me (B-098). |
+| SQ-09 | 11.2 (FR-QUEUE-08 vs FR-QUEUE-09), 25.3 (scenario 6) | Restart recovery re-enqueues any Running job once. FR-QUEUE-09 says Build and Fix are never retried automatically, because a second blind attempt costs the most. | On restart, Plan, SquadReview and SecondReview are re-enqueued once. Build, Fix and RescueBuild go to NeedsHuman with "app restarted", because a half-finished build may already have pushed (B-054). Scenario 6 is tested with a Plan job. |
+| SQ-10 | 8.5, 18.2, SEC-TOK-02 | Effect checks look for a comment "by the sandbox token's user". A fine-grained sandbox token acts as me, so a plan comment I write by hand is indistinguishable from a session's. FR-PIPE-06 has the same problem for pushes. | Effect checks also require the comment or commit to be created after the job started. Foreman records the SHAs it pushes itself (B-102, B-108). Decision O3 (B-068) is asked to settle this properly. |
+| SQ-11 | 9.4 vs appendix E | The profile's `governance_paths` leave out paths the guardrail script blocks: `factory/`, `sandbox/`, `profiles/`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `*.instructions.md`. | The Memory screen's governance list is the union of both, so nothing the guardrail blocks is hidden (B-039). |
+| SQ-12 | 16.3 vs 24 | The route table says `Pages/...`; the layout says `Features/`. `/Shared/NavCounts` and `/Shared/Palette` are used by the layout but missing from the route table, and an underscore partial isn't routable. | `Features/` is the page root. NavCounts and Palette get routable handlers under `Features/Shared` (B-025, B-026). |
+| SQ-13 | 15.2 (precondition 4) | "No finding with status Selected is open" mixes two statuses. | No finding for the current head SHA has status Selected (B-109). |
+| SQ-14 | 20.1, NFR-09 | The `DataDir` default `%LOCALAPPDATA%/Foreman` is Windows syntax. | Environment variables are expanded. When unset, the OS's local application data folder is used on every OS (B-021). |
+| SQ-15 | 13.2, 20.1, FR-ROUTE-01 | There are two local model addresses (the app's and the sandbox's). FR-ROUTE-01 says "the configured Ollama address", which is now MTPLX (SQ-27). | Providers files use `LocalModel:SandboxBaseUrl`. The app's own calls use `LocalModel:BaseUrl` (B-080). |
+| SQ-16 | 14.2 (FR-REV-02) | "Different model family" isn't defined. | Use the family MTPLX reports, or the model's config if that is all V18 finds. Refuse when equal or when either is unknown (B-087). |
+| SQ-17 | 9.5, 13.3, 27 (M2, M4) | M4 lists the route table and the drift check, but the M2 Runner needs a providers file and route, and M2 readiness includes the drift check. | The LocalOnly half of each lands in M2b (B-080, B-090). The Hybrid half lands in M4 (B-117, B-122). |
+| SQ-18 | 16.5, 27 | The New Work screen isn't in any milestone. | M2a, with the other Run-mode intake (B-063). |
+| SQ-19 | 24, 26 | The layout lists `build.yml` and `codeql.yml`, but section 26 defines only `factory-gates.yml` and doesn't mention CodeQL. CodeQL on a private repository needs GitHub Advanced Security. | The scaffold's `build.yml` uses the job name `build-test`, and B-043 moves that job into `factory-gates.yml` and deletes `build.yml`. `codeql.yml` is left out until you decide. |
+| SQ-20 | 26.2 | The draft workflow uses `dotnet-version: '10.0.x'` (the repository pins 10.0.405 in `global.json`), and `semgrep --config auto` only works with metrics on, which sends data to Semgrep. | `setup-dotnet` reads `global.json`. The Semgrep config is chosen in B-043, and any data it sends is called out in that PR for you to approve. |
+| SQ-21 | 20.3, 21.2 (T9, T10) | Loopback refusal, the CSP with a nonce, and "no CORS" are listed as controls but have no requirement IDs. Appendix G's script uses a nonce nothing produces yet. | They are treated as required for M1 (B-023). The scaffold ships the listener without a nonce, and B-023 adds it. |
+| SQ-22 | 7.1 (FR-MODE-03), 18.1 | GraphQL queries are POST requests, so "no endpoint that changes state" can't be enforced by HTTP verb. | The Watch-mode client allows GET and GraphQL queries and refuses mutations and every other verb (B-027). |
+| SQ-23 | 13.4, 13.5 | GitHub recommends at least 128k context for Copilot CLI. The default builder context is 60k. The spec also doesn't say what to name the model created from the Modelfile, though `COPILOT_MODEL` and the providers file must use that name. | Keep 60k. M0 records whether it is enough and the name used (B-001, B-006). |
+| SQ-24 | 27 (M5), 28 (O3) | O3's lean is "App by M4", but the GitHub App identity is listed under optional M5. | It stays in M5 as optional (B-136). Decision O3 (B-068) may move it to M4. |
 | SQ-25 | 27 (M5) | M5 has no gate. | No gate issue for M5. |
-| SQ-26 | 4.3, 9.5 | Factory repositories are private and need branch protection, which on a personal account requires a paid GitHub plan. Foreman's own repository is public, so it doesn't. | Noted in B-071 as something to confirm. |
+| SQ-26 | 4.3, 9.5 | Factory repositories are private and need branch protection, which on a personal account requires a paid GitHub plan. Foreman's own repository is public, so it doesn't. | Noted in B-073 as something to confirm. |
+| SQ-27 | 4.2, 6, 9.5, 12.3, 13, 14.2, 16.9, 16.10, 20.1, 21.4, 22 (V5, V14), appendix F | You chose MTPLX instead of Ollama on 2026-12-23. The spec names Ollama throughout, including in requirement text: FR-REV-01 ("Ollama's chat endpoint with the JSON schema in the `format` field"), FR-ROUTE-01, FR-ROUTE-04, FR-ROUTE-05 and NFR-11. | Every requirement that names Ollama is read as "the local model server (MTPLX)". The 20.1 `Ollama` section becomes `LocalModel` (`BaseUrl` `http://127.0.0.1:8000`, `SandboxBaseUrl` `http://host.docker.internal:8000/v1`, model ids and context windows). Ollama's Modelfile and `num_ctx` become MTPLX's `--context-window`. Two new verify items cover what Ollama gave for free: schema-constrained output (V17, B-004) and model and context reporting (V18, B-005). The spec still says Ollama; I haven't edited it. |
+| SQ-28 | 4.2, NFR-09, 22 (V14) | MTPLX runs only on Apple Silicon Macs (M1 or newer, macOS 14+). The spec supports Windows, macOS and Linux for the whole setup, and says to test the container's model access on Windows first. | The app stays cross-platform and Watch mode needs no model, so it still runs anywhere. Run mode needs a Mac with MTPLX, and the README says so. V14 is tested on macOS only (B-076). |
+| SQ-29 | 24 (dependencies), README | MTPLX's license asks products built on it to show "Powered by MTPLX". Foreman calls it as a separate local server and ships none of its code, so this [Likely] doesn't apply. | No attribution in the UI. The README names MTPLX as the supported local model server. Your call if you read the license differently. |
 
 ## Changes to the milestone plan (applied)
 
 You approved all four on 2026-12-22:
 
-- V6 (B-018) and the app token (B-017) moved from M2 to M1, so the M1 checks sync no longer waits on a later milestone.
-- The Watch token gets Administration read (B-015), so Watch mode can read required checks. This differs from the spec's 18.2 table until you revise it.
+- V6 (B-020) and the app token (B-019) moved from M2 to M1, so the M1 checks sync no longer waits on a later milestone.
+- The Watch token gets Administration read (B-017), so Watch mode can read required checks. This differs from the spec's 18.2 table until you revise it.
 - M2 is split into M2a (queue, fake runner, Plans and Inbox, no sandbox) and M2b (sandbox, container runner, readiness, Run mode). M2b's gate is the spec's M2 gate. M2a's gate is proposed, since the spec has none.
 - The three Plans issues, the two Inbox row issues and the two Floor panel issues are each merged into one. Those three issues have six or seven acceptance criteria, above the five-criteria guideline.
