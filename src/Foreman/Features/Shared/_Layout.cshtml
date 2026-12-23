@@ -1,0 +1,29 @@
+@* Appendix G, cut down to what works today. The CSP nonce, nav counts and command palette come with their issues. *@
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+<!DOCTYPE html>
+<html lang="en" data-rhx-theme="@(ViewData["Theme"] ?? "light")">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="request-verification-token" content="@Antiforgery.GetAndStoreTokens(Context).RequestToken" />
+    <title>@ViewData["Title"] - Foreman</title>
+    @* One stylesheet per htmxRazor component in use *@
+    <link rel="stylesheet" href="/_rhx/css/components/rhx-callout.css" />
+    <link rel="stylesheet" href="/_rhx/css/components/rhx-toast.css" />
+    <link rel="stylesheet" href="/css/site.css" />
+    <script>
+        document.addEventListener('htmx:configRequest', function (e) {
+            e.detail.headers['RequestVerificationToken'] =
+                document.querySelector('meta[name="request-verification-token"]').content;
+        });
+    </script>
+</head>
+<body>
+    <nav id="rail">
+        <a href="/Inbox">Inbox</a>
+    </nav>
+    <main id="main">@RenderBody()</main>
+    <partial name="_Footer" />
+    <rhx-toast-container rhx-position="bottom-end" rhx-max="4" />
+</body>
+</html>
