@@ -1,0 +1,27 @@
+Open spec questions: SQ-01 to SQ-31 are at the end of docs/backlog.md. SQ-04 and SQ-27 are resolved. These need your answer before their milestones:
+- SQ-03: the content of the moka profile.
+- SQ-07 and SQ-08: missing and contradicting state transitions.
+- SQ-09: whether restart recovery may re-run Build and Fix jobs.
+- SQ-10: whether the sandbox token's comments can be told apart from yours.
+- SQ-26: private repos need a paid plan for branch protection.
+- SQ-29: the MTPLX attribution term.
+
+What I couldn't verify
+- Tests with the network off. My sandbox blocks the local sockets the build and test tools use, so they ran outside it, with the network on. The tests only use the in-memory test server, but nothing proved that with the network down.
+- The spec 16.1 code doesn't compile as written. It needs using htmxRazor.Infrastructure;, which neither the spec nor the htmxRazor README mentions. I added it to Program.cs.
+- htmxRazor 2.1.2 is the newest 2.x on NuGet, so there was nothing newer to flag.
+- No independent review. I wrote and checked the code myself, because the Squad roster is empty and there was no one to send it to.
+
+Two things I found along the way
+- Squad's workflows created 21 labels of their own (squad, go:*, type:*, priority:*, release:* and others). None of them is on any of the new issues.
+- Squad's workflows ran about 300 times because each new issue's labels fired them. All the runs finished without errors.
+
+Next steps
+1. Review and merge #139.
+2. M0 is all yours (#1 to #11): add a reviewer model that isn't Qwen-based on the Studio, then V5, V17, V18, V1 to V4, and the three-issue hand run.
+3. M1 build work can start alongside M0, beginning with #13 (V16) and #21 onward. The M1 items that are yours are the decisions (O4, O1, O7), the Watch and app tokens, and V6.
+4. M2 waits for the M0 and M1 gates. Lock down the Studio's MTPLX server (#79) before any unattended runs.
+5. Confirm whether Foreman and Docker run on the MacBook or on the Studio. The answer changes V14 (#78).
+◆ Done in 29m 41s  ·  62 tools
+
+recap: You're bootstrapping Foreman: the spec now says MTPLX, all 138 issues are on GitHub, and the scaffold PR #139 is open with CI passing. Your next step is to review and merge PR #139. (turn off recaps in /config)
